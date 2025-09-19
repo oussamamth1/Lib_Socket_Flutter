@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 class SocketConfig {
   final String url;
+  final String token;
   final String path;
   final Map<String, String> headers;
   final List<String> transports;
@@ -11,7 +12,7 @@ class SocketConfig {
   final bool enableLogging;
   
   const SocketConfig({
-    required this.url,
+    required this.url,required this.token,
     this.path = '/socket.io',
     this.headers = const {},
     this.transports = const ['websocket'],
@@ -22,6 +23,7 @@ class SocketConfig {
 
   SocketConfig copyWith({
     String? url,
+    String? token,
     String? path,
     Map<String, String>? headers,
     List<String>? transports,
@@ -31,6 +33,7 @@ class SocketConfig {
   }) {
     return SocketConfig(
       url: url ?? this.url,
+      token: token ?? this.token,
       path: path ?? this.path,
       headers: headers ?? this.headers,
       transports: transports ?? this.transports,

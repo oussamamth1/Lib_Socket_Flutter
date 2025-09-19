@@ -34,7 +34,9 @@ class SocketConnection extends _$SocketConnection {
   }
 
   void _onStateChange(SocketConnectionState newState) {
-    state = newState;
+    
+      state = newState;
+  
   }
 
   Future<void> initialize(

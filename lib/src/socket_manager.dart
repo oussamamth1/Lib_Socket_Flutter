@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter/foundation.dart';
+import 'package:socket_io_riverpod/src/models/chat_models.dart';
 import 'socket_config.dart';
 import 'models/socket_state.dart';
 
@@ -10,7 +11,7 @@ typedef HeadersProvider = Future<Map<String, String>> Function();
 
 class SocketIOManager {
   late IO.Socket socket;
-  late SocketConfig _config;
+  late SocketConfig configS;
   HeadersProvider? _headersProvider;
 
   SocketIOManager._();
@@ -26,7 +27,7 @@ class SocketIOManager {
 
   /// Configure the socket manager
   void configure(SocketConfig config, {HeadersProvider? headersProvider}) {
-    _config = config;
+    configS = config;
     _headersProvider = headersProvider;
   }
 
@@ -53,7 +54,7 @@ class SocketIOManager {
 
   /// Initialize socket with current configuration
   Future<void> initialize() async {
-    if (_config == null) {
+    if (configS == null) {
       throw StateError(
         'SocketIOManager must be configured before initialization',
       );
@@ -65,22 +66,22 @@ class SocketIOManager {
   Future<void> _initializeSocket() async {
     try {
       // Get headers from provider if available
-      Map<String, String> headers = Map.from(_config.headers);
+      Map<String, String> headers = Map.from(configS.headers);
       if (_headersProvider != null) {
         final dynamicHeaders = await _headersProvider!();
         headers.addAll(dynamicHeaders);
       }
 
-      if (_config.enableLogging) {
-        print('🔌 Initializing socket with URL: ${_config.url}');
+      if (configS.enableLogging) {
+        print('🔌 Initializing socket with URL: ${configS.url}');
         print('📋 Headers: $headers');
       }
 
       socket = IO.io(
-        _config.url,
+        configS.url,
         IO.OptionBuilder()
-            .setTransports(_config.transports)
-            .setPath(_config.path)
+            .setTransports(configS.transports)
+            .setPath(configS.path)
             .disableMultiplex()
             .setExtraHeaders(headers)
             .enableForceNew()
@@ -102,7 +103,7 @@ class SocketIOManager {
 
   void _setupSocketListeners() {
     socket.onConnect((_) {
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('✅ Socket connected with ID: ${socket.id}');
       }
 
@@ -119,7 +120,7 @@ class SocketIOManager {
     });
 
     socket.onDisconnect((_) {
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('❌ Socket disconnected');
       }
 
@@ -129,7 +130,7 @@ class SocketIOManager {
     });
 
     socket.onConnectError((err) {
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('🚨 Socket connection error: $err');
       }
 
@@ -145,17 +146,25 @@ class SocketIOManager {
     });
 
     socket.onError((error) {
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('🚨 Socket error: $error');
       }
 
       _updateState(_state.copyWith(error: 'Socket error: $error'));
     });
+    socket.on('chat.conversation.message.new', (data) {
+      if (data != null) {
+        final message = ChatMessage.fromJson(data);
+        final conversationId = data['conversationId'] ?? 'default';
+        print("chat.conversation.message.new");
+        //_addMessage(conversationId, message);
+      }
+    });
   }
 
   void _scheduleReconnection() {
     if (_state.isReconnecting ||
-        _state.reconnectionAttempts >= _config.maxReconnectionAttempts) {
+        _state.reconnectionAttempts >= configS.maxReconnectionAttempts) {
       return;
     }
 
@@ -165,10 +174,10 @@ class SocketIOManager {
     int backoffSeconds = (1 << _state.reconnectionAttempts);
     double jitter = 1 + (0.1 * (DateTime.now().millisecondsSinceEpoch % 10));
     int delayMs =
-        (backoffSeconds * jitter * _config.reconnectionDelay.inMilliseconds)
+        (backoffSeconds * jitter * configS.reconnectionDelay.inMilliseconds)
             .round();
 
-    if (_config.enableLogging) {
+    if (configS.enableLogging) {
       print(
         '🔄 Scheduling reconnection attempt ${_state.reconnectionAttempts + 1} in ${delayMs}ms',
       );
@@ -194,12 +203,12 @@ class SocketIOManager {
   void sendEvent(String event, dynamic data) {
     if (_state.isConnected) {
       socket.emit(event, data);
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('📤 Sent event: $event with data: $data');
       }
     } else {
       _messageQueue.add({'event': event, 'data': data});
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('📥 Queued event: $event for offline delivery');
       }
     }
@@ -207,7 +216,7 @@ class SocketIOManager {
 
   void onEvent(String event, Function(dynamic) callback) {
     socket.on(event, (data) {
-      if (_config.enableLogging) {
+      if (configS.enableLogging) {
         print('📨 Received event: $event with data: $data');
       }
       callback(data);
@@ -231,7 +240,7 @@ class SocketIOManager {
   void _processQueuedMessages() {
     if (_messageQueue.isEmpty) return;
 
-    if (_config.enableLogging) {
+    if (configS.enableLogging) {
       print('📤 Processing ${_messageQueue.length} queued messages');
     }
 
