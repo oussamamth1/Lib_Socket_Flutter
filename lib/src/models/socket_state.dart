@@ -14,7 +14,7 @@ class SocketConnectionState {
     this.socketId,
   });
 
-  SocketConnectionState copyWith({
+ SocketConnectionState copyWith({
     bool? isConnected,
     bool? isReconnecting,
     String? error,

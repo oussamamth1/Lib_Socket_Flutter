@@ -1,6 +1,7 @@
 // lib/src/widgets/socket_status_widget.dart - UI Widget
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:socket_io_riverpod/src/socket_manager.dart';
 import '../providers/socket_providers.dart';
 
 class SocketStatusWidget extends ConsumerWidget {

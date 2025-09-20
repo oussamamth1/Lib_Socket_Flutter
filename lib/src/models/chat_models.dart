@@ -15,6 +15,7 @@ class ChatMessage {
   final MessageStatus status;
   final MessageType type;
   final String? replyToId;
+  final String? conversationId;
   final Map<String, dynamic>? metadata;
 
   const ChatMessage({
@@ -23,7 +24,7 @@ class ChatMessage {
     required this.senderId,
     required this.senderName,
     this.senderAvatar,
-    required this.timestamp,
+    required this.timestamp,this.conversationId,
     this.status = MessageStatus.sending,
     this.type = MessageType.text,
     this.replyToId,
@@ -53,6 +54,7 @@ class ChatMessage {
       type: type ?? this.type,
       replyToId: replyToId ?? this.replyToId,
       metadata: metadata ?? this.metadata,
+      conversationId: conversationId ?? this.conversationId,
     );
   }
 
@@ -62,6 +64,8 @@ class ChatMessage {
       content: json['content'] ?? '',
       senderId: json['creatorUserId'] ?? '',
       senderName: json['senderName'] ?? 'Unknown',
+      conversationId: json['conversationId'] ?? 'conversationId',
+
       senderAvatar: json['senderAvatar'],
       timestamp: DateTime.tryParse(json['timestamp'] ?? '') ?? DateTime.now(),
       status: MessageStatus.values.firstWhere(
@@ -89,6 +93,8 @@ class ChatMessage {
       'type': type.name,
       'replyToId': replyToId,
       'metadata': metadata,
+      'conversationId': conversationId,
+
     };
   }
 }

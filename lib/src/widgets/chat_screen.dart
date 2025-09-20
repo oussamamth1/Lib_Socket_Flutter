@@ -1,10 +1,12 @@
 // lib/src/widgets/chat_screen.dart
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:socket_io_riverpod/socket_io_riverpod.dart';
-import '../providers/socket_providers.dart' hide socketConnectionProvider;
-import '../providers/chat_providers.dart' hide socketConnectionProvider;
+// import '../providers/socket_providers.dart' hide socketConnectionProvider;
+// import '../providers/chat_providers.dart' hide socketConnectionProvider;
 import '../models/chat_models.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -25,96 +27,107 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
-
+  Timer? _typingTimer;
+  bool _isTyping = false;
   bool _isComposing = false;
   ChatMessage? _replyToMessages;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _messageController.addListener(_onTextChanged);
 
-    // Auto-scroll to bottom when new messages arrive
+    // Mark conversation as opened when screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollToBottom();
+      ref
+          .read(chatMessagesProvider.notifier)
+          .markConversationAsOpened(widget.conversationId);
     });
   }
 
-  @override
-  void dispose() {
-    _messageController.dispose();
-    _scrollController.dispose();
-    _focusNode.dispose();
-    super.dispose();
+  void _onScroll() {
+    // Load more messages when scrolling to top
+    if (_scrollController.position.pixels ==
+        _scrollController.position.maxScrollExtent) {
+      final isLoading =
+          ref.read(chatLoadingStatesProvider)[widget.conversationId] ?? false;
+      // if (!isLoading) {
+      //   ref
+      //       .read(chatMessagesProvider.notifier)
+      //       .loadMoreMessages(widget.conversationId);
+      // }
+    }
   }
 
   void _onTextChanged() {
-    final isComposing = _messageController.text.isNotEmpty;
-    if (isComposing != _isComposing) {
-      setState(() {
-        _isComposing = isComposing;
-      });
+    final isCurrentlyTyping = _messageController.text.trim().isNotEmpty;
 
-      // Send typing indicator
-      final socketManager = ref.read(socketManagerProvider);
-      if (isComposing) {
-        socketManager.sendEvent('typing', {
-          'conversationId': widget.conversationId,
-        });
-      } else {
-        socketManager.sendEvent('stopTyping', {
-          'conversationId': widget.conversationId,
-        });
-      }
+    if (isCurrentlyTyping != _isTyping) {
+      _isTyping = isCurrentlyTyping;
+      ref
+          .read(chatMessagesProvider.notifier)
+          .sendTypingIndicator(widget.conversationId, _isTyping);
+    }
+
+    // Stop typing indicator after 3 seconds of inactivity
+    _typingTimer?.cancel();
+    if (_isTyping) {
+      _typingTimer = Timer(const Duration(seconds: 3), () {
+        if (_isTyping) {
+          _isTyping = false;
+          ref
+              .read(chatMessagesProvider.notifier)
+              .sendTypingIndicator(widget.conversationId, false);
+        }
+      });
     }
   }
 
   void _sendMessage() {
-    if (_messageController.text.trim().isEmpty) return;
+    final content = _messageController.text.trim();
+    if (content.isNotEmpty) {
+      ref
+          .read(chatMessagesProvider.notifier)
+          .sendMessage(widget.conversationId, content);
+      _messageController.clear();
+      _scrollToBottom();
 
-    ref
-        .read(chatMessagesProvider.notifier)
-        .sendMessage(
-          widget.conversationId,
-          _messageController.text.trim(),
-          replyToId: _replyToMessages?.id,
-        );
-
-    _messageController.clear();
-    setState(() {
-      _replyToMessages = null;
-      _isComposing = false;
-    });
-
-    _scrollToBottom();
-  }
-
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
+      // Stop typing indicator
+      if (_isTyping) {
+        _isTyping = false;
+        ref
+            .read(chatMessagesProvider.notifier)
+            .sendTypingIndicator(widget.conversationId, false);
+      }
     }
   }
 
-  void _replyToMessage(ChatMessage message) {
-    setState(() {
-      _replyToMessages = message;
-    });
-    _focusNode.requestFocus();
-  }
-
-  void _cancelReply() {
-    setState(() {
-      _replyToMessages = null;
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    // Watch connection status
     final connectionState = ref.watch(socketConnectionProvider);
+ 
+    // Watch messages using the async provider
+
+    final typingUsers = ref.watch(
+      conversationTypingUsersProvider(widget.conversationId),
+    );
+
+    
+    // final connectionState = ref.watch(socketConnectionProvider);
 
     final messages = ref.watch(
       chatMessagesProvider.select(
@@ -122,11 +135,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
     );
 
-    final typingUsers = ref.watch(
-      typingUsersProvider.select(
-        (state) => state[widget.conversationId] ?? <ChatUser>[],
-      ),
-    );
+    // final typingUsers = ref.watch(
+    //   typingUsersProvider.select(
+    //     (state) => state[widget.conversationId] ?? <ChatUser>[],
+    //   ),
+    // );
     final currentUser = ref.watch(currentUserProvider);
 
     return Scaffold(
@@ -164,7 +177,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Text(
             connectionState.isConnected ? 'Online' : 'Offline',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: connectionState.isConnected ? Colors.green : Colors.red,
+     color: connectionState.isConnected
+                  ? Colors.green
+                  : connectionState.isReconnecting
+                  ? Colors.orange
+                  : Colors.red,
+
+
             ),
           ),
         ],
@@ -212,9 +231,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ),
           const SizedBox(width: 12),
+          // Text(
+          //   'Reconnecting... (${state.reconnectionAttempts}/${ref.read(socketManagerProvider).state.reconnectionAttempts})',
+          //   style: const TextStyle(color: Colors.white),
+          // ),
           Text(
-            'Reconnecting... (${state.reconnectionAttempts}/${ref.read(socketManagerProvider).state.reconnectionAttempts})',
-            style: const TextStyle(color: Colors.white),
+            state.isConnected
+                ? 'Connected'
+                : state.isReconnecting
+                ? 'Reconnecting...'
+                : 'Disconnected',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: state.isConnected
+                  ? Colors.green
+                  : state.isReconnecting
+                  ? Colors.orange
+                  : Colors.red,
+            ),
           ),
         ],
       ),
@@ -499,10 +532,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ],
             ),
           ),
-          IconButton(
-            onPressed: _cancelReply,
-            icon: const Icon(Icons.close, size: 20),
-          ),
+          // IconButton(
+          //   onPressed: _cancelReply,
+          //   icon: const Icon(Icons.close, size: 20),
+          // ),
         ],
       ),
     );
@@ -527,7 +560,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: TextField(
               controller: _messageController,
               focusNode: _focusNode,
-              enabled: isConnected,
+             // enabled: isConnected,
               decoration: InputDecoration(
                 hintText: isConnected ? 'Type a message...' : 'Connecting...',
                 border: OutlineInputBorder(
@@ -568,7 +601,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               title: const Text('Reply'),
               onTap: () {
                 Navigator.pop(context);
-                _replyToMessage(message);
+                //   _replyToMessage(message);
               },
             ),
             ListTile(
