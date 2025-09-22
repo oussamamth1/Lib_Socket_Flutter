@@ -4,7 +4,9 @@ import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:socket_io_riverpod/src/models/chat_models.dart';
+import 'package:socket_io_riverpod/src/models/conversation_models.dart';
 import 'package:socket_io_riverpod/src/models/message.dart';
+import 'package:socket_io_riverpod/src/providers/conversation_provider.dart';
 import 'socket_config.dart';
 import 'models/socket_state.dart';
 
@@ -26,6 +28,10 @@ final socketConnectionProvider = StateProvider<SocketConnectionState>((ref) {
 final messagesProvider =
     StateNotifierProvider<MessagesNotifier, List<ChatMessage>>((ref) {
       return MessagesNotifier();
+    });
+final conversationProvider =
+    StateNotifierProvider<ConversationNotifier, List<Conversation>>((ref) {
+      return ConversationNotifier();
     });
 
 // Messages state notifier
@@ -50,6 +56,39 @@ class MessagesNotifier extends StateNotifier<List<ChatMessage>> {
   void clearMessages() {
     state = [];
   }
+}
+
+class ConversationNotifier extends StateNotifier<List<Conversation>> {
+  ConversationNotifier() : super([]);
+
+  void addConversation(Conversation message) {
+    state = [...state, message];
+  }
+
+  void updateConversation(String messageId, Conversation updatedMessage) {
+    state = [
+      for (final msg in state)
+        if (msg.clientUserId == messageId) updatedMessage else msg,
+    ];
+  }
+
+  void removeconversation(String messageId) {
+    state = state.where((msg) => msg.id != messageId).toList();
+  }
+  // void updateMessage(String messageId, ChatMessage updatedMessage) {
+  //   state = [
+  //     for (final msg in state)
+  //       if (msg.id == messageId) updatedMessage else msg,
+  //   ];
+  // }
+
+  // void removeMessage(String messageId) {
+  //   state = state.where((msg) => msg.id != messageId).toList();
+  // }
+
+  // void clearMessages() {
+  //   state = [];
+  // }
 }
 
 class SocketIOManager {
@@ -81,6 +120,7 @@ class SocketIOManager {
 
   // Message listeners
   final List<Function(ChatMessage)> _messageListeners = [];
+  final List<Function(Conversation)> _ConvrsationListeners = [];
 
   /// Configure the socket manager with Riverpod container
   void configure(
@@ -98,6 +138,16 @@ class SocketIOManager {
     print("addMessageListener");
     try {
       _messageListeners.add(listener);
+    } catch (e) {
+      print(e);
+    }
+  }
+
+  /// Add message listener
+  void addConversListener(Function(Conversation) listener) {
+    print("addMessageListener");
+    try {
+      _ConvrsationListeners.add(listener);
     } catch (e) {
       print(e);
     }
@@ -121,6 +171,23 @@ class SocketIOManager {
     // Update Riverpod state
     if (_providerContainer != null) {
       _providerContainer!.read(messagesProvider.notifier).addMessage(message);
+    }
+  }
+
+  void _notifyConversationListeners(Conversation message) {
+    for (final listener in _ConvrsationListeners) {
+      try {
+        listener(message);
+      } catch (e) {
+        print('Error notifying message listener: $e');
+      }
+    }
+
+    // Update Riverpod state
+    if (_providerContainer != null) {
+      _providerContainer!
+          .read(conversationProvider.notifier)
+          .addConversation(message);
     }
   }
 
@@ -281,6 +348,35 @@ class SocketIOManager {
 
       _updateState(_state.copyWith(error: 'Socket error: $error'));
     });
+    socket.on("chat.conversation.update", (data) {
+      print("Raw socket onMessage received: $data"); // Debug print
+      socket.emit(WebsocketEvents.ping, {'message': 'Testing connection'});
+      var message = Conversation.fromJson(data);
+      if (configS.currentUserID != message.clientUserId) {
+        print(
+          "Message parsed successfully: ${configS.currentUserID} ${message.guideLastReadMessageId} ",
+        );
+        try {
+          var message = Conversation.fromJson(data);
+          print("Message parsed successfullyID: ${message?.id}");
+
+          // Notify all message listeners
+          _notifyConversationListeners(message);
+
+          if (configS.enableLogging) {
+            print(
+              "📨 Message broadcasted to ${_messageListeners.length} listeners",
+            );
+          }
+        } catch (e) {
+          print("Error parsing message: $e");
+          print("Raw data causing error: $data");
+
+          // You might want to emit an error event or handle this gracefully
+          _updateState(_state.copyWith(error: 'Message parsing error: $e'));
+        }
+      }
+    });
 
     // Enhanced message listener with better error handling
     socket.on(WebsocketEvents.chatConversationMessageCreated, (data) {
@@ -357,8 +453,7 @@ class SocketIOManager {
     //     }
     //   }
     // });
- 
- }
+  }
 
   void _scheduleReconnection() {
     if (_state.isReconnecting ||

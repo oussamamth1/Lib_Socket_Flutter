@@ -3,15 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:socket_io_riverpod/socket_io_riverpod.dart';
 import 'package:socket_io_riverpod/src/models/conversation_models.dart';
-import '../models/chat_models.dart';
 
+import '../models/chat_models.dart';
 import 'chat_screen.dart';
 
 class ConversationsScreen extends ConsumerStatefulWidget {
   final String? initialConversationId;
-  final String? cureentuserId;
+  final String? currentUserId;
 
-  const ConversationsScreen({super.key, this.initialConversationId,this.cureentuserId});
+  const ConversationsScreen({
+    super.key,
+    this.initialConversationId,
+    this.currentUserId,
+  });
 
   @override
   ConsumerState<ConversationsScreen> createState() =>
@@ -27,11 +31,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
 
-    // Load conversations when screen initializes
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final isLoading = ref.read(conversationsLoadingProvider);
       if (!isLoading) {
-        ref.read(conversationsProvider.notifier).loadConversations();
+        ref.read(conversationsNotifierProvider.notifier).loadConversations();
       }
     });
   }
@@ -43,14 +46,13 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   }
 
   void _onScroll() {
-    // Load more conversations when scrolling near bottom
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 200) {
       final hasMore = ref.read(conversationsHasMoreProvider);
       final isLoading = ref.read(conversationsLoadingProvider);
 
       if (hasMore && !isLoading) {
-        ref.read(conversationsProvider.notifier).loadMoreConversations();
+        ref.read(conversationsNotifierProvider.notifier).loadConversations();
       }
     }
   }
@@ -61,12 +63,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         !_hasNavigated) {
       final conversation = conversations.firstWhere(
         (c) => c.id == widget.initialConversationId,
-        orElse: () => Conversation(
-          id: "",
-          name: "",
-          lastMessageAt: DateTime.now(),
-         // participants: [],
-        ),
+        orElse: () =>
+            Conversation(id: "", name: "", lastMessageAt: DateTime.now()),
       );
 
       if (conversation.id.isNotEmpty) {
@@ -78,8 +76,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
               builder: (context) => ChatScreen(
                 conversationId: conversation.id,
                 conversationName: conversation.id,
-                currentUserID: widget.cureentuserId??"",
-//ref.read(currentUserProvider).id,
+                currentUserID: widget.currentUserId ?? "",
               ),
             ),
           );
@@ -91,28 +88,24 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   @override
   Widget build(BuildContext context) {
     final connectionState = ref.watch(socketConnectionProvider);
-    final conversations = ref.watch(conversationsProvider);
+    final conversations = ref.watch(conversationsNotifierProvider);
     final isLoading = ref.watch(conversationsLoadingProvider);
     final hasMore = ref.watch(conversationsHasMoreProvider);
     final currentUser = ref.watch(currentUserProvider);
 
-    // Handle initial navigation
-    if (conversations.isNotEmpty) {
-      _navigateToInitialConversation(conversations);
+    if (conversations.conversations.isNotEmpty) {
+      _navigateToInitialConversation(conversations.conversations);
     }
 
     return Scaffold(
       appBar: _buildAppBar(context, connectionState),
       body: Column(
         children: [
-          // Connection status banner
           if (connectionState.isReconnecting)
             _buildConnectionBanner(connectionState),
-
-          // Conversations list
           Expanded(
             child: _buildConversationsList(
-              conversations,
+              conversations.conversations,
               isLoading,
               hasMore,
               currentUser,
@@ -173,10 +166,13 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
           onSelected: (value) {
             switch (value) {
               case 'refresh':
-                ref.read(conversationsProvider.notifier).refreshConversations();
+                ref
+                    .read(conversationsNotifierProvider.notifier)
+                    .loadConversations();
+                //ref.read(conversationsProvider.notifier).loadConversations();
                 break;
               case 'settings':
-                // Handle settings
+                // TODO: open settings screen
                 break;
             }
           },
@@ -251,14 +247,14 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        await ref.read(conversationsProvider.notifier).refreshConversations();
+        // await ref.read(conversationsProvider.notifier).loadConversations();
+        ref.read(conversationsNotifierProvider.notifier).loadConversations();
       },
       child: ListView.builder(
         controller: _scrollController,
         itemCount: conversations.length + (hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == conversations.length) {
-            // Loading indicator for load more
             return const Padding(
               padding: EdgeInsets.all(16.0),
               child: Center(child: CircularProgressIndicator()),
@@ -287,11 +283,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         padding: const EdgeInsets.only(right: 20),
         child: const Icon(Icons.delete, color: Colors.white),
       ),
-      confirmDismiss: (direction) async {
-        return await _showDeleteConfirmation(conversation);
-      },
+      confirmDismiss: (_) => _showDeleteConfirmation(conversation),
       child: ListTile(
-      //  leading: _buildConversationAvatar(conversation),
         title: Text(
           conversation.id,
           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -301,7 +294,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (conversation.lastMessage != null) ...[
+            if (conversation.latestMessage != null) ...[
               Text(
                 _formatLastMessage(conversation.latestMessage!, currentUser.id),
                 maxLines: 1,
@@ -346,78 +339,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     );
   }
 
-  // Widget _buildConversationAvatar(Conversation conversation) {
-  //   if (conversation.isGroup) {
-  //     return Stack(
-  //       children: [
-  //         CircleAvatar(
-  //           radius: 24,
-  //           backgroundColor: Colors.grey[300],
-  //           child: Icon(Icons.group, color: Colors.grey[600]),
-  //         ),
-  //         // if (conversation.participants.length > 1)
-  //         //   Positioned(
-  //         //     bottom: 0,
-  //         //     right: 0,
-  //         //     child: Container(
-  //         //       width: 16,
-  //         //       height: 16,
-  //         //       decoration: BoxDecoration(
-  //         //         color: Theme.of(context).primaryColor,
-  //         //         borderRadius: BorderRadius.circular(8),
-  //         //         border: Border.all(color: Colors.white, width: 2),
-  //         //       ),
-  //         //       child: Text(
-  //         //         conversation.participants.length.toString(),
-  //         //         style: const TextStyle(
-  //         //           color: Colors.white,
-  //         //           fontSize: 10,
-  //         //           fontWeight: FontWeight.bold,
-  //         //         ),
-  //         //         textAlign: TextAlign.center,
-  //         //       ),
-  //         //     ),
-  //         //   ),
-      
-  // ],
-  //     );
-  //   }
-
-  //   // For direct messages, show the other participant's avatar
-  //   final otherParticipant = conversation.participants.firstWhere(
-  //     (p) => p.id != ref.read(currentUserProvider).id,
-  //     orElse: () => conversation.participants.first,
-  //   );
-
-  //   return Stack(
-  //     children: [
-  //       CircleAvatar(
-  //         radius: 24,
-  //         backgroundImage: otherParticipant.avatar != null
-  //             ? NetworkImage(otherParticipant.avatar!)
-  //             : null,
-  //         child: otherParticipant.avatar == null
-  //             ? Text(otherParticipant.name[0].toUpperCase())
-  //             : null,
-  //       ),
-  //       if (otherParticipant.isOnline)
-  //         Positioned(
-  //           bottom: 0,
-  //           right: 0,
-  //           child: Container(
-  //             width: 14,
-  //             height: 14,
-  //             decoration: BoxDecoration(
-  //               color: Colors.green,
-  //               borderRadius: BorderRadius.circular(7),
-  //               border: Border.all(color: Colors.white, width: 2),
-  //             ),
-  //           ),
-  //         ),
-  //     ],
-  //   );
-  // }
-
   String _formatLastMessage(ChatMessage lastMessage, String currentUserId) {
     final isMe = lastMessage.senderId == currentUserId;
     final prefix = isMe ? 'You: ' : '${lastMessage.senderName}: ';
@@ -448,52 +369,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         builder: (context) => ChatScreen(
           conversationId: conversation.id,
           conversationName: conversation.id,
-          currentUserID:  widget.cureentuserId??"",
-        ),
-      ),
-    );
-  }
-
-  void _showConversationOptions(Conversation conversation) {
-    showModalBottomSheet(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.info),
-              title: const Text('Conversation Info'),
-              onTap: () {
-                Navigator.pop(context);
-                _showConversationInfo(conversation);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.notifications_off),
-              title: const Text('Mute'),
-              onTap: () {
-                Navigator.pop(context);
-                // Handle mute
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.clear_all),
-              title: const Text('Clear Chat'),
-              onTap: () {
-                Navigator.pop(context);
-                _showClearChatConfirmation(conversation);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red),
-              title: const Text('Delete', style: TextStyle(color: Colors.red)),
-              onTap: () {
-                Navigator.pop(context);
-                _showDeleteConfirmation(conversation);
-              },
-            ),
-          ],
+          currentUserID: widget.currentUserId ?? "",
         ),
       ),
     );
@@ -516,8 +392,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
                 onPressed: () {
                   Navigator.pop(context, true);
                   ref
-                      .read(conversationsProvider.notifier)
-                      .deleteConversation(conversation.id);
+                      .read(conversationProvider.notifier)
+                      .removeconversation(conversation.id);
                 },
                 style: TextButton.styleFrom(foregroundColor: Colors.red),
                 child: const Text('Delete'),
@@ -542,7 +418,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
           TextButton(
             onPressed: () {
               Navigator.pop(context);
-              // Handle clear chat
               ref
                   .read(chatMessagesProvider.notifier)
                   .clearMessages(conversation.id);
@@ -559,18 +434,16 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(conversation.id),
+        title: Text(conversation.id ?? "N/a"),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('ID: ${conversation.id}'),
-           // Text('Type: ${conversation.isGroup ? "Group" : "Direct"}'),
-           // Text('Participants: ${conversation.participants.length}'),
             Text(
-              'Created: ${_formatLastMessageTime(conversation.latestMessage!.timestamp ?? DateTime.now())}',
+              'Created: ${_formatLastMessageTime(conversation.lastMessageAt)}',
             ),
-            if (conversation.lastMessage != null)
+            if (conversation.latestMessage != null)
               Text(
                 'Last Activity: ${_formatLastMessageTime(conversation.lastMessageAt)}',
               ),
@@ -582,6 +455,48 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
             child: const Text('OK'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showConversationOptions(Conversation conversation) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.info),
+              title: const Text('Conversation Info'),
+              onTap: () {
+                Navigator.pop(context);
+                _showConversationInfo(conversation);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.notifications_off),
+              title: const Text('Mute'),
+              onTap: () => Navigator.pop(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.clear_all),
+              title: const Text('Clear Chat'),
+              onTap: () {
+                Navigator.pop(context);
+                _showClearChatConfirmation(conversation);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete, color: Colors.red),
+              title: const Text('Delete', style: TextStyle(color: Colors.red)),
+              onTap: () {
+                Navigator.pop(context);
+                _showDeleteConfirmation(conversation);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

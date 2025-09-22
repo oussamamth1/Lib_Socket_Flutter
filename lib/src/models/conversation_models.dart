@@ -3,6 +3,7 @@ import 'package:socket_io_riverpod/src/models/chat_models.dart';
 class Conversation {
   final String id;
   String? name;
+  String? conversationId;
   String? lastMessage;
   DateTime lastMessageAt;
   DateTime? lastMessageCreatedAt;
@@ -20,6 +21,7 @@ class Conversation {
     this.lastMessageCreatedAt,
     this.name,
     this.lastMessage,
+    this.conversationId,
     required this.lastMessageAt,
     this.clientUserId,
     this.guideUserId,
@@ -35,6 +37,7 @@ class Conversation {
     return Conversation(
       id: json['id'] ?? '',
       name: json['name'],
+      conversationId: json['conversationId'],
       lastMessage:
           json['latestMessage']?['content'], // Get latest message content
       lastMessageAt: json['createdAt'] != null
@@ -64,6 +67,7 @@ class Conversation {
     String? id,
     String? clientUserId,
     String? guideUserId,
+    String? conversationId,
     String? lastMessage,
     ChatUser? clientUser,
     ChatUser? guideUser,
@@ -73,6 +77,7 @@ class Conversation {
   }) {
     return Conversation(
       id: id ?? this.id,
+      conversationId: conversationId ?? this.conversationId,
       clientUserId: clientUserId ?? this.clientUserId,
       guideUserId: guideUserId ?? this.guideUserId,
       lastMessage: lastMessage ?? this.lastMessage,
@@ -95,6 +100,7 @@ class Conversation {
       'latestMessageId': latestMessageId,
       'clientLastReadMessageId': clientLastReadMessageId,
       'guideLastReadMessageId': guideLastReadMessageId,
+      'conversationId': conversationId,
       // 'clientUser': clientUser?.toJson(),
       // 'guideUser': guideUser?.toJson(),
       'latestMessage': latestMessage?.toJson(),

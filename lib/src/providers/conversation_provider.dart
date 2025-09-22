@@ -1,177 +1,125 @@
-// lib/src/providers/conversations_providers.dart
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:socket_io_riverpod/socket_io_riverpod.dart';
 
 import '../models/conversation_models.dart';
+import 'chat_providers.dart';
 
-// Manual StateNotifier implementation instead of code generation
-class ConversationsNotifier extends StateNotifier<List<Conversation>> {
-  ConversationsNotifier(this.ref) : super([]) {
+part 'conversation_provider.g.dart';
+
+/// Conversations state model
+class ConversationsState {
+  final List<Conversation> conversations;
+  final bool isLoading;
+  final bool hasMore;
+
+  const ConversationsState({
+    this.conversations = const [],
+    this.isLoading = false,
+    this.hasMore = true,
+  });
+
+  ConversationsState copyWith({
+    List<Conversation>? conversations,
+    bool? isLoading,
+    bool? hasMore,
+  }) {
+    return ConversationsState(
+      conversations: conversations ?? this.conversations,
+      isLoading: isLoading ?? this.isLoading,
+      hasMore: hasMore ?? this.hasMore,
+    );
+  }
+}
+
+/// Conversations state notifier
+@riverpod
+class ConversationsNotifier extends _$ConversationsNotifier {
+  @override
+  ConversationsState build() {
     _socketManager = SocketIOManager.instance;
     _setupConversationListeners();
+    return const ConversationsState();
   }
 
-  final Ref ref;
   late SocketIOManager _socketManager;
+
   static const int _defaultLimit = 20;
   int _currentOffset = 0;
-  bool _hasMore = true;
 
+  /// Socket listeners
   void _setupConversationListeners() {
-    // Listen for new conversations
+    _socketManager.addConversListener((Conversation conversation) {
+      final chatMessage = _convertMessageToConversation(conversation);
+      if (chatMessage != null) {
+        _addOrUpdateConversation(chatMessage);
+      }
+    });
+
     _socketManager.onEvent('conversation.new', (data) {
       if (data != null) {
         try {
           final conversation = Conversation.fromJson(data);
           _addOrUpdateConversation(conversation);
+          print("New conversation received: ${conversation.id}");
         } catch (e) {
           print("Error parsing new conversation: $e");
         }
       }
     });
 
-    // Listen for conversation updates
-    _socketManager.onEvent('conversation.updated', (data) {
+    _socketManager.onEvent('chat.conversation.update', (data) {
       if (data != null) {
         try {
           final conversation = Conversation.fromJson(data);
           _addOrUpdateConversation(conversation);
+          print("Conversation updated: ${conversation.id}");
         } catch (e) {
-          print("Error parsing conversation update: $e");
+          print("Error parsing updated conversation: $e");
         }
       }
     });
 
-    // Listen for conversation deletions
     _socketManager.onEvent('conversation.deleted', (data) {
       if (data != null && data['conversationId'] != null) {
-        _removeConversation(data['conversationId']);
-      }
-    });
-
-    // Listen for new messages to update conversation last message
-    _socketManager.onEvent('chat.conversation.message.new', (data) {
-      if (data != null) {
-        try {
-          // Create LatestMessage from the message data
-          final latestMessage = LatestMessage(
-            id: data['id'],
-            content: data['content'],
-            createdAt: data['createdAt'] != null
-                ? DateTime.tryParse(data['createdAt']) ?? DateTime.now()
-                : DateTime.now(),
-            creatorUserId: data['creatorUserId'] ?? data['senderId'],
-            conversationId: data['conversationId'],
-          );
-
-          final conversationId = data['conversationId'] ?? 'default';
-          _updateLastMessage(conversationId, latestMessage);
-        } catch (e) {
-          print("Error updating last message: $e");
-        }
-      }
-    });
-
-    // Listen for typing indicators to show activity
-    _socketManager.onEvent('userTyping', (data) {
-      if (data != null) {
-        final conversationId = data['conversationId'];
-        _markConversationActive(conversationId);
+        final id = data['conversationId'] as String;
+        _removeConversation(id);
       }
     });
   }
 
-  void _addOrUpdateConversation(Conversation conversation) {
-    final currentConversations = List<Conversation>.from(state);
-    final existingIndex = currentConversations.indexWhere(
-      (c) => c.id == conversation.id,
-    );
+  /// Fetch conversations from API
+  Future<void> loadConversations({bool refresh = false}) async {
+    if (state.isLoading) return;
 
-    if (existingIndex != -1) {
-      // Update existing conversation
-      currentConversations[existingIndex] = conversation;
-    } else {
-      // Add new conversation
-      currentConversations.add(conversation);
+    final dio = ref.read(dioProvider);
+    final baseUrl = ref.read(baseUrlProvider);
+    final token = ref.read(authTokenProvider);
+
+    if (token == null) {
+      print("No authentication token available");
+      return;
     }
 
-    // Sort by last message time - use lastMessageCreatedAt if available, otherwise lastMessageAt
-    currentConversations.sort((a, b) {
-      final aTime = a.lastMessageCreatedAt ?? a.lastMessageAt;
-      final bTime = b.lastMessageCreatedAt ?? b.lastMessageAt;
-      return bTime.compareTo(aTime);
-    });
-
-    state = currentConversations;
-    print("Added/Updated conversation: ${conversation.id}");
-  }
-
-  void _removeConversation(String conversationId) {
-    state = state.where((c) => c.id != conversationId).toList();
-    print("Removed conversation: $conversationId");
-  }
-
-  void _updateLastMessage(String conversationId, LatestMessage latestMessage) {
-    final currentConversations = List<Conversation>.from(state);
-    final conversationIndex = currentConversations.indexWhere(
-      (c) => c.id == conversationId,
-    );
-
-    if (conversationIndex != -1) {
-      final conversation = currentConversations[conversationIndex];
-      final updatedConversation = conversation.copyWith(
-        latestMessage: ChatMessage(
-          senderName: latestMessage.creatorUserId ?? "senderName",
-          id: latestMessage.id ?? '',
-          content: latestMessage.content ?? '',
-          timestamp: latestMessage.createdAt ?? DateTime.now(),
-          senderId: latestMessage.creatorUserId ?? '',
-          conversationId: latestMessage.conversationId ?? '',
-        ),
-        lastMessage: latestMessage.content,
-        lastMessageAt: latestMessage.createdAt ?? DateTime.now(),
-      );
-      currentConversations[conversationIndex] = updatedConversation;
-
-      // Resort by last message time
-      currentConversations.sort((a, b) {
-        final aTime = a.lastMessageCreatedAt ?? a.lastMessageAt;
-        final bTime = b.lastMessageCreatedAt ?? b.lastMessageAt;
-        return bTime.compareTo(aTime);
-      });
-
-      state = currentConversations;
-      print("Updated last message for conversation: $conversationId");
+    if (refresh) {
+      _currentOffset = 0;
+      state = const ConversationsState(); // reset
     }
-  }
 
-  void _markConversationActive(String conversationId) {
-    // Optional: Update last activity timestamp or show typing indicators
-    // This could be used to show which conversations have recent activity
-  }
-
-  // Load conversations from API
-  Future<void> loadConversations({int? limit}) async {
-    final loadLimit = limit ?? _defaultLimit;
+    if (!state.hasMore) {
+      print("No more conversations to load");
+      return;
+    }
 
     try {
-      ref.read(conversationsLoadingProvider.notifier).state = true;
-
-      final dio = ref.read(dioProvider);
-      final baseUrl = ref.read(baseUrlProvider);
-      final token = ref.read(authTokenProvider);
-
-      if (token == null) {
-        print("No authentication token available for loading conversations");
-        return;
-      }
+      state = state.copyWith(isLoading: true);
 
       final response = await dio.get(
         "$baseUrl/api/conversation/me",
-        queryParameters: {"limit": loadLimit},
+        //    queryParameters: {"limit": _defaultLimit, "offset": _currentOffset},
         options: Options(
           headers: {"Authorization": "Bearer $token"},
           receiveTimeout: const Duration(seconds: 30),
@@ -180,163 +128,48 @@ class ConversationsNotifier extends StateNotifier<List<Conversation>> {
       );
 
       if (response.statusCode == 200) {
-        final Map<String, dynamic> data = response.data;
+        final List<dynamic> results = response.data['results'] ?? [];
+        final conversations = results
+            .map((item) => Conversation.fromJson(item))
+            .toList();
 
-        if (data.containsKey('results') && data['results'] != null) {
-          final List<dynamic> results = data['results'];
-          final conversations = results
-              .map((item) {
-                try {
-                  return Conversation.fromJson(item);
-                } catch (e) {
-                  print("Error parsing conversation: $e");
-                  return null;
-                }
-              })
-              .whereType<Conversation>()
-              .toList();
+        final hasMore = conversations.length >= _defaultLimit;
 
-          // Sort by last message time - use lastMessageCreatedAt if available
-          conversations.sort((a, b) {
-            final aTime = a.lastMessageCreatedAt ?? a.lastMessageAt;
-            final bTime = b.lastMessageCreatedAt ?? b.lastMessageAt;
-            return bTime.compareTo(aTime);
-          });
+        state = state.copyWith(
+          conversations: refresh
+              ? conversations
+              : [...state.conversations, ...conversations],
+          isLoading: false,
+          hasMore: hasMore,
+        );
 
-          state = conversations;
-          _currentOffset = conversations.length;
-          _hasMore = conversations.length >= loadLimit;
-
-          print("Loaded ${conversations.length} conversations");
-
-          // Update hasMore provider
-          ref.read(conversationsHasMoreProvider.notifier).state = _hasMore;
-        }
+        _currentOffset += conversations.length;
+        print("Loaded ${conversations.length} conversations");
       } else {
         print("Failed to load conversations: ${response.statusCode}");
+        state = state.copyWith(isLoading: false);
       }
     } catch (e) {
-      print("Error loading conversations: $e");
-      // You might want to show an error to the user here
-    } finally {
-      ref.read(conversationsLoadingProvider.notifier).state = false;
+      print("Error fetching conversations: $e");
+      state = state.copyWith(isLoading: false);
     }
   }
 
-  // Load more conversations (pagination)
-  Future<void> loadMoreConversations({int? limit}) async {
-    if (!_hasMore) return;
+  /// Create a new conversation
+  Future<Conversation?> createConversation(Map<String, dynamic> data) async {
+    final dio = ref.read(dioProvider);
+    final baseUrl = ref.read(baseUrlProvider);
+    final token = ref.read(authTokenProvider);
 
-    final loadLimit = limit ?? _defaultLimit;
-
-    try {
-      final dio = ref.read(dioProvider);
-      final baseUrl = ref.read(baseUrlProvider);
-      final token = ref.read(authTokenProvider);
-
-      if (token == null) {
-        print("No authentication token available");
-        return;
-      }
-
-      final response = await dio.get(
-        "$baseUrl/api/conversation/me",
-        queryParameters: {"limit": loadLimit, "offset": _currentOffset},
-        options: Options(
-          headers: {"Authorization": "Bearer $token"},
-          receiveTimeout: const Duration(seconds: 30),
-          sendTimeout: const Duration(seconds: 30),
-        ),
-      );
-
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> data = response.data;
-
-        if (data.containsKey('results') && data['results'] != null) {
-          final List<dynamic> results = data['results'];
-          final newConversations = results
-              .map((item) {
-                try {
-                  return Conversation.fromJson(item);
-                } catch (e) {
-                  print("Error parsing conversation: $e");
-                  return null;
-                }
-              })
-              .whereType<Conversation>()
-              .toList();
-
-          if (newConversations.isNotEmpty) {
-            final allConversations = [...state, ...newConversations];
-
-            // Remove duplicates and sort
-            final uniqueConversations = <String, Conversation>{};
-            for (final conv in allConversations) {
-              uniqueConversations[conv.id] = conv;
-            }
-
-            final sortedConversations = uniqueConversations.values.toList();
-            sortedConversations.sort((a, b) {
-              final aTime = a.lastMessageCreatedAt ?? a.lastMessageAt;
-              final bTime = b.lastMessageCreatedAt ?? b.lastMessageAt;
-              return bTime.compareTo(aTime);
-            });
-
-            state = sortedConversations;
-            _currentOffset += newConversations.length;
-            _hasMore = newConversations.length >= loadLimit;
-
-            print("Loaded ${newConversations.length} more conversations");
-          } else {
-            _hasMore = false;
-          }
-
-          // Update hasMore provider
-          ref.read(conversationsHasMoreProvider.notifier).state = _hasMore;
-        }
-      } else {
-        print("Failed to load more conversations: ${response.statusCode}");
-      }
-    } catch (e) {
-      print("Error loading more conversations: $e");
+    if (token == null) {
+      print("No authentication token available");
+      return null;
     }
-  }
 
-  // Refresh conversations (pull to refresh)
-  Future<void> refreshConversations() async {
-    _currentOffset = 0;
-    _hasMore = true;
-    ref.read(conversationsHasMoreProvider.notifier).state = true;
-    await loadConversations();
-  }
-
-  // Create new conversation
-  Future<void> createConversation({
-    required String name,
-    required String clientUserId,
-    required String guideUserId,
-    bool isGroup = false,
-  }) async {
     try {
-      final dio = ref.read(dioProvider);
-      final baseUrl = ref.read(baseUrlProvider);
-      final token = ref.read(authTokenProvider);
-
-      if (token == null) {
-        print("No authentication token available");
-        return;
-      }
-
-      final conversationData = {
-        'name': name,
-        'clientUserId': clientUserId,
-        'guideUserId': guideUserId,
-        'isGroup': isGroup,
-      };
-
       final response = await dio.post(
         "$baseUrl/api/conversation",
-        data: conversationData,
+        data: data,
         options: Options(
           headers: {
             "Authorization": "Bearer $token",
@@ -349,31 +182,58 @@ class ConversationsNotifier extends StateNotifier<List<Conversation>> {
         final conversation = Conversation.fromJson(response.data);
         _addOrUpdateConversation(conversation);
 
-        // Send socket event
-        _socketManager.sendEvent('conversation.created', {
-          'conversationId': conversation.id,
-        });
+        _socketManager.sendEvent("conversation.create", data);
 
-        print("Created conversation: ${conversation.id}");
-      } else {
-        print("Failed to create conversation: ${response.statusCode}");
+        return conversation;
       }
     } catch (e) {
       print("Error creating conversation: $e");
     }
+
+    return null;
   }
 
-  // Delete conversation
+  /// Mark conversation as read
+  Future<void> markAsRead(String conversationId) async {
+    try {
+      final dio = ref.read(dioProvider);
+      final baseUrl = ref.read(baseUrlProvider);
+      final token = ref.read(authTokenProvider);
+
+      if (token == null) return;
+
+      final response = await dio.patch(
+        "$baseUrl/api/conversation/$conversationId/read",
+        options: Options(headers: {"Authorization": "Bearer $token"}),
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        final updated = state.conversations.map((c) {
+          if (c.id == conversationId) {
+            return c.copyWith(/* add read status fields here if needed */);
+          }
+          return c;
+        }).toList();
+
+        state = state.copyWith(conversations: updated);
+
+        _socketManager.sendEvent("conversation.read", {
+          "conversationId": conversationId,
+        });
+      }
+    } catch (e) {
+      print("Error marking conversation as read: $e");
+    }
+  }
+
+  /// Delete a conversation
   Future<void> deleteConversation(String conversationId) async {
     try {
       final dio = ref.read(dioProvider);
       final baseUrl = ref.read(baseUrlProvider);
       final token = ref.read(authTokenProvider);
 
-      if (token == null) {
-        print("No authentication token available");
-        return;
-      }
+      if (token == null) return;
 
       final response = await dio.delete(
         "$baseUrl/api/conversation/$conversationId",
@@ -383,114 +243,109 @@ class ConversationsNotifier extends StateNotifier<List<Conversation>> {
       if (response.statusCode == 200 || response.statusCode == 204) {
         _removeConversation(conversationId);
 
-        // Send socket event
-        _socketManager.sendEvent('conversation.deleted', {
-          'conversationId': conversationId,
+        _socketManager.sendEvent("conversation.deleted", {
+          "conversationId": conversationId,
         });
-
-        print("Deleted conversation: $conversationId");
-      } else {
-        print("Failed to delete conversation: ${response.statusCode}");
       }
     } catch (e) {
       print("Error deleting conversation: $e");
     }
   }
 
-  // Get conversation by ID
-  Conversation? getConversationById(String conversationId) {
-    try {
-      return state.firstWhere((c) => c.id == conversationId);
-    } catch (e) {
-      return null;
+  /// Internal helpers
+  void _addOrUpdateConversation(Conversation conversation) {
+    final existingIndex = state.conversations.indexWhere(
+      (c) => c.id == conversation.id,
+    );
+
+    List<Conversation> updated;
+    if (existingIndex >= 0) {
+      updated = [...state.conversations];
+      updated[existingIndex] = conversation;
+    } else {
+      updated = [conversation, ...state.conversations];
     }
+
+    state = state.copyWith(conversations: updated);
   }
 
-  // Mark conversation as read
-  Future<void> markConversationAsRead(
-    String conversationId,
-    String userId,
-  ) async {
-    try {
-      final dio = ref.read(dioProvider);
-      final baseUrl = ref.read(baseUrlProvider);
-      final token = ref.read(authTokenProvider);
-
-      if (token == null) {
-        print("No authentication token available");
-        return;
-      }
-
-      final response = await dio.post(
-        "$baseUrl/api/conversation/$conversationId/read",
-        data: {'userId': userId},
-        options: Options(
-          headers: {
-            "Authorization": "Bearer $token",
-            "Content-Type": "application/json",
-          },
-        ),
-      );
-
-      if (response.statusCode == 200) {
-        // Send socket event
-        _socketManager.sendEvent('conversation.read', {
-          'conversationId': conversationId,
-          'userId': userId,
-        });
-
-        print("Marked conversation as read: $conversationId");
-      } else {
-        print("Failed to mark conversation as read: ${response.statusCode}");
-      }
-    } catch (e) {
-      print("Error marking conversation as read: $e");
-    }
+  void _removeConversation(String id) {
+    state = state.copyWith(
+      conversations: state.conversations.where((c) => c.id != id).toList(),
+    );
   }
 }
 
-// Provider definitions using manual approach
-final conversationsProvider =
-    StateNotifierProvider<ConversationsNotifier, List<Conversation>>((ref) {
-      return ConversationsNotifier(ref);
-    });
-
-final conversationsLoadingProvider = StateProvider<bool>((ref) => false);
-
-final conversationsHasMoreProvider = StateProvider<bool>((ref) => true);
-
-// Provider to get unread messages count for a conversation
-final unreadMessagesCountProviderConversation = Provider.family<int, String>((
-  ref,
-  conversationId,
-) {
-  final conversation = ref
-      .watch(conversationsProvider)
-      .firstWhere(
-        (c) => c.id == conversationId,
-        orElse: () => Conversation(id: '', lastMessageAt: DateTime.now()),
-      );
-
-  if (conversation.id.isEmpty) return 0;
-
-  // This would need to be implemented based on your read status logic
-  // For now, returning 0 as a placeholder
-  final currentUser = ref.watch(currentUserProvider);
-
-  // Check if current user is client or guide and compare last read message ID
-  if (currentUser.id == conversation.clientUserId) {
-    // Current user is client, check against clientLastReadMessageId
-    if (conversation.clientLastReadMessageId == null ||
-        conversation.clientLastReadMessageId != conversation.latestMessageId) {
-      return conversation.latestMessage != null ? 1 : 0;
-    }
-  } else if (currentUser.id == conversation.guideUserId) {
-    // Current user is guide, check against guideLastReadMessageId
-    if (conversation.guideLastReadMessageId == null ||
-        conversation.guideLastReadMessageId != conversation.latestMessageId) {
-      return conversation.latestMessage != null ? 1 : 0;
-    }
+/// Loading state provider for conversation list operations
+@riverpod
+class ConversationLoadingStates extends _$ConversationLoadingStates {
+  @override
+  Map<String, bool> build() {
+    return {};
   }
 
-  return 0;
+  /// Set loading state for a specific conversation operation
+  void setLoading(String conversationId, bool isLoading) {
+    state = {...state, conversationId: isLoading};
+  }
+
+  /// Check if a conversation is currently loading
+  bool isLoading(String conversationId) {
+    return state[conversationId] ?? false;
+  }
+
+  /// Clear loading state for one conversation
+  void clearLoadingState(String conversationId) {
+    final updatedState = Map<String, bool>.from(state);
+    updatedState.remove(conversationId);
+    state = updatedState;
+  }
+
+  /// Reset all conversation loading states
+  void clearAll() {
+    state = {};
+  }
+}
+
+/// Selectors
+final conversationsListProvider = Provider<List<Conversation>>((ref) {
+  return ref.watch(conversationsNotifierProvider).conversations;
 });
+
+final conversationsLoadingProvider = Provider<bool>((ref) {
+  return ref.watch(conversationsNotifierProvider).isLoading;
+});
+
+final conversationsHasMoreProvider = Provider<bool>((ref) {
+  return ref.watch(conversationsNotifierProvider).hasMore;
+});
+
+/// Convenience provider for a specific conversation
+final conversationByIdProvider = Provider.family<Conversation?, String>((
+  ref,
+  id,
+) {
+  final conversations = ref.watch(conversationsListProvider);
+  try {
+    return conversations.firstWhere((c) => c.id == id);
+  } catch (e) {
+    return null; // Return null if conversation not found
+  }
+});
+
+/// Helper method to convert Message to Conversation
+Conversation? _convertMessageToConversation(Conversation message) {
+  try {
+    return Conversation(
+      latestMessage: message.latestMessage,
+      id: message.latestMessage?.conversationId ?? "",
+      lastMessageAt: message.lastMessageAt ?? DateTime.now(),
+      guideLastReadMessageId: message.guideLastReadMessageId,
+      lastMessageCreatedAt: message.lastMessageCreatedAt ?? DateTime.now(),
+      // Add other required fields based on your Conversation model
+    );
+  } catch (e) {
+    print("Error converting Message to Conversation: $e");
+    return null;
+  }
+}
