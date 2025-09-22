@@ -57,24 +57,29 @@ class ChatMessage {
       conversationId: conversationId ?? this.conversationId,
     );
   }
-
-  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+factory ChatMessage.fromJson(Map<String, dynamic> json) {
     return ChatMessage(
       id: json['id'] ?? '',
       content: json['content'] ?? '',
       senderId: json['creatorUserId'] ?? '',
-      senderName: json['senderName'] ?? 'Unknown',
-      conversationId: json['conversationId'] ?? 'conversationId',
-
+      senderName:
+          json['senderName'] ?? 'Unknown', // fallback if backend adds later
       senderAvatar: json['senderAvatar'],
-      timestamp: DateTime.tryParse(json['timestamp'] ?? '') ?? DateTime.now(),
+      conversationId: json['conversationId'],
+
+      // Prefer createdAt, fallback to updatedAt, otherwise now
+      timestamp:
+          DateTime.tryParse(json['createdAt'] ?? '') ??
+          DateTime.tryParse(json['updatedAt'] ?? '') ??
+          DateTime.now(),
+
       status: MessageStatus.values.firstWhere(
         (s) => s.name == json['status'],
-        orElse: () => MessageStatus.sent,
+        orElse: () => MessageStatus.sent, // default
       ),
       type: MessageType.values.firstWhere(
         (t) => t.name == json['type'],
-        orElse: () => MessageType.text,
+        orElse: () => MessageType.text, // default
       ),
       replyToId: json['replyToId'],
       metadata: json['metadata'],
@@ -88,15 +93,55 @@ class ChatMessage {
       'creatorUserId': senderId,
       'senderName': senderName,
       'senderAvatar': senderAvatar,
-      'timestamp': timestamp.toIso8601String(),
+      'conversationId': conversationId,
+      'createdAt': timestamp.toIso8601String(),
       'status': status.name,
       'type': type.name,
       'replyToId': replyToId,
       'metadata': metadata,
-      'conversationId': conversationId,
-
     };
   }
+
+  // factory ChatMessage.fromJson(Map<String, dynamic> json) {
+  //   return ChatMessage(
+  //     id: json['id'] ?? '',
+  //     content: json['content'] ?? '',
+  //     senderId: json['creatorUserId'] ?? '',
+  //     senderName: json['senderName'] ?? 'Unknown',
+  //     conversationId: json['conversationId'] ?? 'conversationId',
+
+  //     senderAvatar: json['senderAvatar'],
+  //     timestamp: DateTime.tryParse(json['timestamp'] ?? '') ?? DateTime.now(),
+  //     status: MessageStatus.values.firstWhere(
+  //       (s) => s.name == json['status'],
+  //       orElse: () => MessageStatus.sent,
+  //     ),
+  //     type: MessageType.values.firstWhere(
+  //       (t) => t.name == json['type'],
+  //       orElse: () => MessageType.text,
+  //     ),
+  //     replyToId: json['replyToId'],
+  //     metadata: json['metadata'],
+  //   );
+  // }
+
+  // Map<String, dynamic> toJson() {
+  //   return {
+  //     'id': id,
+  //     'content': content,
+  //     'creatorUserId': senderId,
+  //     'senderName': senderName,
+  //     'senderAvatar': senderAvatar,
+  //     'timestamp': timestamp.toIso8601String(),
+  //     'status': status.name,
+  //     'type': type.name,
+  //     'replyToId': replyToId,
+  //     'metadata': metadata,
+  //     'conversationId': conversationId,
+
+  //   };
+  // }
+
 }
 
 class ChatUser {

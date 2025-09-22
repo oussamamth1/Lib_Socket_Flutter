@@ -5,6 +5,7 @@ class SocketConfig {
   final String url;
   final String token;
   final String path;
+  final String currentUserID;
   final Map<String, String> headers;
   final List<String> transports;
   final int maxReconnectionAttempts;
@@ -12,7 +13,9 @@ class SocketConfig {
   final bool enableLogging;
   
   const SocketConfig({
-    required this.url,required this.token,
+    required this.url,
+required this.token,
+    required this.currentUserID,
     this.path = '/socket.io',
     this.headers = const {},
     this.transports = const ['websocket'],
@@ -24,6 +27,7 @@ class SocketConfig {
   SocketConfig copyWith({
     String? url,
     String? token,
+    String? currentUserID,
     String? path,
     Map<String, String>? headers,
     List<String>? transports,
@@ -33,6 +37,7 @@ class SocketConfig {
   }) {
     return SocketConfig(
       url: url ?? this.url,
+currentUserID:currentUserID??this.currentUserID,
       token: token ?? this.token,
       path: path ?? this.path,
       headers: headers ?? this.headers,

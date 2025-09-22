@@ -64,7 +64,7 @@ class SocketIOManager {
 
   SocketConnectionState _state = const SocketConnectionState();
   SocketConnectionState get state => _state;
-void initializeProviderContainer(ProviderContainer container) {
+  void initializeProviderContainer(ProviderContainer container) {
     _providerContainer = container;
     print('✅ Provider container initialized');
 
@@ -74,6 +74,7 @@ void initializeProviderContainer(ProviderContainer container) {
           _state;
     }
   }
+
   Timer? _reconnectionTimer;
   final List<ConnectionStateCallback> _connectionListeners = [];
   final List<Map<String, dynamic>> _messageQueue = [];
@@ -124,21 +125,23 @@ void initializeProviderContainer(ProviderContainer container) {
   }
 
   /// Add connection state listener
-//   void addConnectionListener(ConnectionStateCallback listener) {
-//     _connectionListeners.add(listener);
-//   }
-// /// Add connection listener for UI components
+  //   void addConnectionListener(ConnectionStateCallback listener) {
+  //     _connectionListeners.add(listener);
+  //   }
+  // /// Add connection listener for UI components
   void addConnectionListener(ConnectionStateCallback listener) {
     _connectionListeners.add(listener);
 
     // Immediately call with current state
     listener(_state);
   }
+
   /// Remove connection state listener
   void removeConnectionListener(ConnectionStateCallback listener) {
     _connectionListeners.remove(listener);
   }
-void _updateState(SocketConnectionState newState) {
+
+  void _updateState(SocketConnectionState newState) {
     print('Updating state: $newState');
     _state = newState;
     _notifyListeners();
@@ -161,6 +164,7 @@ void _updateState(SocketConnectionState newState) {
       print('⚠️ Provider container is null, state not updated');
     }
   }
+
   void _notifyListeners() {
     for (final listener in _connectionListeners) {
       listener(_state);
@@ -282,48 +286,79 @@ void _updateState(SocketConnectionState newState) {
     socket.on(WebsocketEvents.chatConversationMessageCreated, (data) {
       print("Raw socket onMessage received: $data"); // Debug print
       socket.emit(WebsocketEvents.ping, {'message': 'Testing connection'});
-
-      try {
-        var message = ChatMessage.fromJson(data);
-        print("Message parsed successfully: ${message.content}");
-
-        // Notify all message listeners
-        _notifyMessageListeners(message);
-
-        if (configS.enableLogging) {
-          print(
-            "📨 Message broadcasted to ${_messageListeners.length} listeners",
-          );
-        }
-      } catch (e) {
-        print("Error parsing message: $e");
-        print("Raw data causing error: $data");
-
-        // You might want to emit an error event or handle this gracefully
-        _updateState(_state.copyWith(error: 'Message parsing error: $e'));
-      }
-    });
-
-    // Original chat message listener (keeping for backward compatibility)
-    socket.on('chat.conversation.message.new', (data) {
-      if (data != null) {
+      var message = ChatMessage.fromJson(data);
+      if (configS.currentUserID != message.senderId) {
+        print(
+          "Message parsed successfully: ${configS.currentUserID} ${message.senderId} ",
+        );
         try {
-          final message = ChatMessage.fromJson(data);
-          final conversationId = data['conversationId'] ?? 'default';
-          print("chat.conversation.message.new - ChatMessage received");
+          var message = ChatMessage.fromJson(data);
+          print("Message parsed successfully: ${message.content}");
 
-          // If you want to handle ChatMessage differently, you can do so here
-          // For now, we'll just log it
+          // Notify all message listeners
+          _notifyMessageListeners(message);
+
           if (configS.enableLogging) {
-            print("📨 ChatMessage received for conversation: $conversationId");
+            print(
+              "📨 Message broadcasted to ${_messageListeners.length} listeners",
+            );
           }
         } catch (e) {
-          print("Error parsing ChatMessage: $e");
-          print("Raw ChatMessage data: $data");
+          print("Error parsing message: $e");
+          print("Raw data causing error: $data");
+
+          // You might want to emit an error event or handle this gracefully
+          _updateState(_state.copyWith(error: 'Message parsing error: $e'));
         }
       }
     });
-  }
+    // Enhanced message listener with better error handling
+    // socket.on("chat.message.new", (data) {
+    //   print("Raw socket onMessages received: $data"); // Debug print
+    //   socket.emit(WebsocketEvents.ping, {'message': 'Testing connection'});
+
+    //   try {
+    //     var message = ChatMessage.fromJson(data);
+    //     print("Message parsed successfully: ${message.content}");
+
+    //     // Notify all message listeners
+    //     _notifyMessageListeners(message);
+
+    //     if (configS.enableLogging) {
+    //       print(
+    //         "📨 Message broadcasted to ${_messageListeners.length} listeners",
+    //       );
+    //     }
+    //   } catch (e) {
+    //     print("Error parsing message: $e");
+    //     print("Raw data causing error: $data");
+
+    //     // You might want to emit an error event or handle this gracefully
+    //     _updateState(_state.copyWith(error: 'Message parsing error: $e'));
+    //   }
+    // });
+
+    // // Original chat message listener (keeping for backward compatibility)
+    // socket.on('chat.conversation.message.new', (data) {
+    //   if (data != null) {
+    //     try {
+    //       final message = ChatMessage.fromJson(data);
+    //       final conversationId = data['conversationId'] ?? 'default';
+    //       print("chat.conversation.message.new - ChatMessage received");
+
+    //       // If you want to handle ChatMessage differently, you can do so here
+    //       // For now, we'll just log it
+    //       if (configS.enableLogging) {
+    //         print("📨 ChatMessage received for conversation: $conversationId");
+    //       }
+    //     } catch (e) {
+    //       print("Error parsing ChatMessage: $e");
+    //       print("Raw ChatMessage data: $data");
+    //     }
+    //   }
+    // });
+ 
+ }
 
   void _scheduleReconnection() {
     if (_state.isReconnecting ||

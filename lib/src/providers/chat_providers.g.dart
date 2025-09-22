@@ -405,7 +405,7 @@ class _ConversationTypingUsersProviderElement
       (origin as ConversationTypingUsersProvider).conversationId;
 }
 
-String _$chatMessagesHash() => r'4f4e5390b3df0ed214d6eeb29d9a1fd56f01f7f6';
+String _$chatMessagesHash() => r'9cb1cdac7473ebff762af931e2762ebb9334ba6b';
 
 /// See also [ChatMessages].
 @ProviderFor(ChatMessages)

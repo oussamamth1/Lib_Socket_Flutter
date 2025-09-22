@@ -12,9 +12,11 @@ import '../models/chat_models.dart';
 class ChatScreen extends ConsumerStatefulWidget {
   final String conversationId;
   final String conversationName;
+  final String currentUserID;
 
   const ChatScreen({
     super.key,
+    required this.currentUserID,
     required this.conversationId,
     required this.conversationName,
   });
@@ -27,6 +29,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
+  List<ChatMessage> _previousMessages = [];
   Timer? _typingTimer;
   bool _isTyping = false;
   bool _isComposing = false;
@@ -37,13 +40,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     _messageController.addListener(_onTextChanged);
-
+    _focusNode.addListener(() {
+      if (!_focusNode.hasFocus && _messageController.text.trim().isEmpty) {
+        setState(() {
+          _isComposing = false;
+        });
+      }
+    });
     // Mark conversation as opened when screen loads
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final isLoading =
+          ref.read(chatLoadingStatesProvider)[widget.conversationId] ?? false;
+      if (!isLoading) {
+        ref
+            .read(chatMessagesProvider.notifier)
+            .loadMoreMessages(widget.conversationId);
+      }
       ref
           .read(chatMessagesProvider.notifier)
           .markConversationAsOpened(widget.conversationId);
     });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    // ... existing dispose code ...
+    super.dispose();
   }
 
   void _onScroll() {
@@ -52,22 +75,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _scrollController.position.maxScrollExtent) {
       final isLoading =
           ref.read(chatLoadingStatesProvider)[widget.conversationId] ?? false;
-      // if (!isLoading) {
-      //   ref
-      //       .read(chatMessagesProvider.notifier)
-      //       .loadMoreMessages(widget.conversationId);
-      // }
+      //   if (!isLoading) {
+      //     ref
+      //         .read(chatMessagesProvider.notifier)
+      //         .loadMoreMessages(widget.conversationId);
+      //   }
     }
   }
 
   void _onTextChanged() {
     final isCurrentlyTyping = _messageController.text.trim().isNotEmpty;
+    final isCurrentlyComposing = _messageController.text.trim().isNotEmpty;
 
+    // Update typing state
     if (isCurrentlyTyping != _isTyping) {
       _isTyping = isCurrentlyTyping;
       ref
           .read(chatMessagesProvider.notifier)
           .sendTypingIndicator(widget.conversationId, _isTyping);
+    }
+
+    // Update composing state
+    if (isCurrentlyComposing != _isComposing) {
+      setState(() {
+        _isComposing = isCurrentlyComposing;
+      });
     }
 
     // Stop typing indicator after 3 seconds of inactivity
@@ -93,6 +125,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _messageController.clear();
       _scrollToBottom();
 
+      // Reset composing state
+      setState(() {
+        _isComposing = false;
+      });
+
       // Stop typing indicator
       if (_isTyping) {
         _isTyping = false;
@@ -107,7 +144,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
-          0.0,
+          _scrollController.position.maxScrollExtent,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
@@ -115,18 +152,51 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
+  void _handleNewMessages(List<ChatMessage> messages) {
+    // Check if new messages were added
+    if (messages.length > _previousMessages.length) {
+      // Check if the new message is from the current user or if we're at the bottom
+      final shouldAutoScroll = _shouldAutoScroll(messages);
+
+      //   if (shouldAutoScroll) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToBottom();
+      });
+      //   }
+    }
+
+    _previousMessages = List.from(messages);
+  }
+
+  bool _shouldAutoScroll(List<ChatMessage> messages) {
+    // Always scroll for our own messages
+    if (messages.isNotEmpty) {
+      final latestMessage =
+          messages.first; // Assuming newest messages are at index 0
+      final currentUser = ref.read(currentUserProvider);
+      if (latestMessage.senderId == currentUser.id) {
+        return true;
+      }
+    }
+
+    // Auto-scroll if user is near the bottom (within 100 pixels)
+    if (_scrollController.hasClients) {
+      return _scrollController.position.pixels <= 100;
+    }
+
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Watch connection status
     final connectionState = ref.watch(socketConnectionProvider);
- 
+
     // Watch messages using the async provider
 
     final typingUsers = ref.watch(
       conversationTypingUsersProvider(widget.conversationId),
     );
 
-    
     // final connectionState = ref.watch(socketConnectionProvider);
 
     final messages = ref.watch(
@@ -141,7 +211,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     //   ),
     // );
     final currentUser = ref.watch(currentUserProvider);
-
+    _handleNewMessages(messages);
     return Scaffold(
       appBar: _buildAppBar(context, connectionState),
       body: Column(
@@ -177,13 +247,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Text(
             connectionState.isConnected ? 'Online' : 'Offline',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-     color: connectionState.isConnected
+              color: connectionState.isConnected
                   ? Colors.green
                   : connectionState.isReconnecting
                   ? Colors.orange
                   : Colors.red,
-
-
             ),
           ),
         ],
@@ -270,7 +338,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         }
 
         final message = messages[index];
-        final isMe = message.senderId == currentUser.id;
+        final isMe = message.senderId == widget.currentUserID;
         final showTimestamp =
             index == 0 ||
             messages[index - 1].timestamp
@@ -543,7 +611,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Widget _buildMessageInput(bool isConnected) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.only(bottom: 20,left: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         boxShadow: [
@@ -560,12 +628,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             child: TextField(
               controller: _messageController,
               focusNode: _focusNode,
-             // enabled: isConnected,
+              // enabled: isConnected,
               decoration: InputDecoration(
                 hintText: isConnected ? 'Type a message...' : 'Connecting...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
+               border: OutlineInputBorder(
+      borderRadius: BorderRadius.only(
+        topLeft: Radius.circular(12),
+        bottomRight: Radius.circular(12)
+      ),
+    ),
+// OutlineInputBorder(
+//                   borderRadius: BorderRadius.circular(24),
+//                 ),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,
