@@ -111,6 +111,45 @@ class ConversationsNotifier extends _$ConversationsNotifier {
 
     if (!state.hasMore) {
       print("No more conversations to load");
+      try {
+        state = state.copyWith(isLoading: true);
+
+        final response = await dio.get(
+          "$baseUrl/api/conversation/me",
+          //    queryParameters: {"limit": _defaultLimit, "offset": _currentOffset},
+          options: Options(
+            headers: {"Authorization": "Bearer $token"},
+            receiveTimeout: const Duration(seconds: 30),
+            sendTimeout: const Duration(seconds: 30),
+          ),
+        );
+
+        if (response.statusCode == 200) {
+          final List<dynamic> results = response.data['results'] ?? [];
+          final conversations = results
+              .map((item) => Conversation.fromJson(item))
+              .toList();
+
+          final hasMore = conversations.length >= _defaultLimit;
+
+          state = state.copyWith(
+            conversations: 
+                 conversations,
+               
+            isLoading: false,
+            hasMore: hasMore,
+          );
+
+          _currentOffset += conversations.length;
+          print("Loaded ${conversations.length} conversations");
+        } else {
+          print("Failed to load conversations: ${response.statusCode}");
+          state = state.copyWith(isLoading: false);
+        }
+      } catch (e) {
+        print("Error fetching conversations: $e");
+        state = state.copyWith(isLoading: false);
+      }
       return;
     }
 
@@ -226,7 +265,9 @@ class ConversationsNotifier extends _$ConversationsNotifier {
       if (response.statusCode == 200 || response.statusCode == 204) {
         final updated = state.conversations.map((c) {
           if (c.id == conversationId) {
-            return c.copyWith(/* add read status fields here if needed */);
+            return c.copyWith( guideLastReadMessageId: c.id,
+            //  latestMessage.: c.latestMessage
+            );
           }
           return c;
         }).toList();

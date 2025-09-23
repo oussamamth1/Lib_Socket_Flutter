@@ -40,6 +40,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     super.initState();
     _scrollController.addListener(_onScroll);
     _messageController.addListener(_onTextChanged);
+
     _focusNode.addListener(() {
       if (!_focusNode.hasFocus && _messageController.text.trim().isEmpty) {
         setState(() {
@@ -55,6 +56,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ref
             .read(chatMessagesProvider.notifier)
             .loadMoreMessages(widget.conversationId);
+        ref
+            .read(conversationsNotifierProvider.notifier)
+            .markAsRead(widget.conversationId);
+        ref.read(conversationsNotifierProvider.notifier).loadConversations();
       }
       ref
           .read(chatMessagesProvider.notifier)
@@ -611,7 +616,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Widget _buildMessageInput(bool isConnected) {
     return Container(
-      padding: const EdgeInsets.only(bottom: 20,left: 8),
+      padding: const EdgeInsets.only(bottom: 20, left: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         boxShadow: [
@@ -631,15 +636,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               // enabled: isConnected,
               decoration: InputDecoration(
                 hintText: isConnected ? 'Type a message...' : 'Connecting...',
-               border: OutlineInputBorder(
-      borderRadius: BorderRadius.only(
-        topLeft: Radius.circular(12),
-        bottomRight: Radius.circular(12)
-      ),
-    ),
-// OutlineInputBorder(
-//                   borderRadius: BorderRadius.circular(24),
-//                 ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(12),
+                    bottomRight: Radius.circular(12),
+                  ),
+                ),
+                // OutlineInputBorder(
+                //                   borderRadius: BorderRadius.circular(24),
+                //                 ),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 12,

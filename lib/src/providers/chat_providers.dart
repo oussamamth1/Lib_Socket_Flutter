@@ -129,8 +129,7 @@ class ChatMessages extends _$ChatMessages {
     //     _updateMessageStatus(messageId, MessageStatus.read);
     //   }
     // });
-  
-}
+  }
 
   // Helper method to convert Message to ChatMessage
   ChatMessage? _convertMessageToChatMessage(ChatMessage message) {
@@ -170,7 +169,7 @@ class ChatMessages extends _$ChatMessages {
 
     // Insert message in chronological order
     final updatedMessages = [...currentMessages, message];
-    updatedMessages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    updatedMessages.sort((a, b) => a.timestamp.compareTo(b.timestamp.toLocal()));
 
     state = {...state, conversationId: updatedMessages};
 
@@ -320,10 +319,10 @@ class ChatMessages extends _$ChatMessages {
     );
 
     // Add to local state immediately for optimistic UI
-    //  if(currentuserId!=message.senderId){
-    //     _addMessage(conversationId, message);
-    //   }
-    _addMessage(conversationId, message);
+    //if (currentuserId != message.senderId) {
+      _addMessage(conversationId, message);
+    // }
+    // _addMessage(conversationId, message);
     try {
       final dio = ref.read(dioProvider);
       final baseUrl = ref.read(baseUrlProvider);

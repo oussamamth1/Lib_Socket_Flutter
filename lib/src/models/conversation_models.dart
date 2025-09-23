@@ -69,6 +69,7 @@ class Conversation {
     String? guideUserId,
     String? conversationId,
     String? lastMessage,
+String ?guideLastReadMessageId,
     ChatUser? clientUser,
     ChatUser? guideUser,
     ChatMessage? latestMessage,
@@ -83,6 +84,8 @@ class Conversation {
       lastMessage: lastMessage ?? this.lastMessage,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       latestMessage: latestMessage ?? this.latestMessage,
+guideLastReadMessageId:guideLastReadMessageId??this.guideLastReadMessageId,
+
       clientUser: clientUser ?? this.clientUser,
       guideUser: guideUser ?? this.guideUser,
     );
