@@ -349,7 +349,7 @@ class SocketIOManager {
       _updateState(_state.copyWith(error: 'Socket error: $error'));
     });
     socket.on("chat.conversation.update", (data) {
-      print("Raw socket onMessage received: $data"); // Debug print
+      print("Raw socket Conversation received: $data"); // Debug print
       socket.emit(WebsocketEvents.ping, {'message': 'Testing connection'});
       var message = Conversation.fromJson(data);
       if (configS.currentUserID != message.clientUserId) {

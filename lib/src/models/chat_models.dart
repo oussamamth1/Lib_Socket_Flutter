@@ -147,6 +147,8 @@ factory ChatMessage.fromJson(Map<String, dynamic> json) {
 class ChatUser {
   final String id;
   final String name;
+  final String? firstName;
+  final String? lastName;
   final String? avatar;
   final bool isOnline;
   final DateTime? lastSeen;
@@ -154,7 +156,7 @@ class ChatUser {
   const ChatUser({
     required this.id,
     required this.name,
-    this.avatar,
+    this.avatar,this.firstName,this.lastName,
     this.isOnline = false,
     this.lastSeen,
   });
@@ -163,7 +165,9 @@ class ChatUser {
     return ChatUser(
       id: json['id'] ?? '',
       name: json['name'] ?? 'Unknown',
-      avatar: json['avatar'],
+      avatar: json['picture'],
+      firstName: json['firstName']??"FN",
+      lastName: json['lastName']??"LN",
       isOnline: json['isOnline'] ?? false,
       lastSeen: json['lastSeen'] != null
           ? DateTime.tryParse(json['lastSeen'])

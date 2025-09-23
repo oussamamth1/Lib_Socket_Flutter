@@ -1,8 +1,10 @@
 // lib/src/widgets/conversations_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:socket_io_riverpod/socket_io_riverpod.dart';
 import 'package:socket_io_riverpod/src/models/conversation_models.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../models/chat_models.dart';
 import 'chat_screen.dart';
@@ -273,76 +275,246 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     ChatUser currentUser,
   ) {
     final unreadCount = ref.watch(unreadMessagesCountProvider(conversation.id));
+    final baseUrls = ref.read(baseUrlProvider);
+    final bool isUnread =
+        ((conversation.guideLastReadMessageId !=
+            conversation.latestMessage?.id) &&
+        (conversation.latestMessage!.senderId != widget.currentUserId) &&
+        (conversation.latestMessage!.senderId != widget.currentUserId));
 
-    return Dismissible(
-      key: Key(conversation.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: Colors.red,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete, color: Colors.white),
+    // You may need to import 'package:intl/intl.dart' and define clockEmoji if not already
+    // import 'package:intl/intl.dart';
+    // const clockEmoji = '🕒';
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 5,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
-      confirmDismiss: (_) => _showDeleteConfirmation(conversation),
-      child: ListTile(
-        title: Text(
-          conversation.id,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+      child: Card(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isUnread
+                ? const Color.fromARGB(255, 255, 144, 33)
+                : Colors.grey.shade200,
+            width: 1,
+          ),
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (conversation.latestMessage != null) ...[
-              Text(
-                _formatLastMessage(conversation.latestMessage!, currentUser.id),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: unreadCount > 0 ? Colors.black87 : Colors.grey[600],
-                  fontWeight: unreadCount > 0
-                      ? FontWeight.w500
-                      : FontWeight.normal,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () async {
+            _navigateToChat(conversation);
+            ref
+                .read(conversationsNotifierProvider.notifier)
+                .markAsRead(conversation.id);
+            // You may need to import 'package:get/get.dart' and ChatScreenOnetoOne
+            // import 'package:get/get.dart';
+            // import 'chat_screen_onetoone.dart';
+            // Get.to(ChatScreenOnetoOne(conversation: conversation));
+            // conversation.guideLastReadMessageId =
+            //     conversation.latestMessage?.id ?? '';
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Profile Image with status indicator
+                Stack(
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl:
+                          "${baseUrls}/assets/uploads/traveller/${conversation.clientUser?.avatar ?? ""}",
+                      errorWidget: (context, url, error) => Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade200,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.person,
+                          color: Colors.grey.shade400,
+                          size: 32,
+                        ),
+                      ),
+                      placeholder: (context, url) => Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      imageBuilder: (context, imageProvider) => Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          image: DecorationImage(
+                            image: imageProvider,
+                            fit: BoxFit.cover,
+                          ),
+                          border: Border.all(
+                            color: isUnread
+                                ? const Color.fromARGB(255, 255, 144, 33)
+                                : Colors.grey.shade200,
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Online status indicator - you could add this if needed
+                    // Positioned(
+                    //   bottom: 0,
+                    //   right: 0,
+                    //   child: Container(
+                    //     width: 14,
+                    //     height: 14,
+                    //     decoration: BoxDecoration(
+                    //       color: Colors.green,
+                    //       shape: BoxShape.circle,
+                    //       border: Border.all(color: Colors.white, width: 2),
+                    //     ),
+                    //   ),
+                    // ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 2),
-            ],
-            Text(
-              _formatLastMessageTime(conversation.lastMessageAt),
-              style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-            ),
-          ],
-        ),
-        trailing: unreadCount > 0
-            ? Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).primaryColor,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                child: Text(
-                  unreadCount > 99 ? '99+' : unreadCount.toString(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(width: 12),
+                // Chat content
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              conversation.clientUser?.firstName ?? "Unknown",
+                              style: TextStyle(
+                                fontWeight: isUnread
+                                    ? FontWeight.bold
+                                    : FontWeight.w500,
+                                fontSize: 16,
+                                color: Colors.black87,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          conversation.latestMessage?.timestamp != null
+                              ? Text(
+                                  "   ${_formatLastMessageTime(conversation.latestMessage?.timestamp.toLocal() ?? DateTime.now())} ",
+
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isUnread
+                                        ? const Color.fromARGB(
+                                            255,
+                                            255,
+                                            144,
+                                            33,
+                                          )
+                                        : Colors.grey.shade600,
+                                    fontWeight: isUnread
+                                        ? FontWeight.w500
+                                        : FontWeight.normal,
+                                  ),
+                                )
+                              : Text(""),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        conversation.latestMessage?.content ?? "No message",
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isUnread
+                              ? Colors.black87
+                              : Colors.grey.shade700,
+                          fontWeight: isUnread
+                              ? FontWeight.w500
+                              : FontWeight.normal,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      // Bottom row with read status and options
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (isUnread)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color.fromARGB(255, 255, 144, 33),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Text(
+                                "New",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          else
+                            conversation.clientLastReadMessageId != null
+                                ? Visibility(
+                                    visible:
+                                        (conversation.clientLastReadMessageId ==
+                                        conversation.latestMessage?.id),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.done_all,
+                                          size: 16,
+                                          color: Colors.blue.shade600,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          "Lu",
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.blue.shade600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : SizedBox.shrink(),
+                        ],
+                      ),
+                    ],
                   ),
-                  textAlign: TextAlign.center,
                 ),
-              )
-            : null,
-        onTap: () => _navigateToChat(conversation),
-        onLongPress: () => _showConversationOptions(conversation),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  String _formatLastMessage(ChatMessage lastMessage, String currentUserId) {
-    final isMe = lastMessage.senderId == currentUserId;
-    final prefix = isMe ? 'You: ' : '${lastMessage.senderName}: ';
-    return '$prefix${lastMessage.content}';
+  String _formatLastMessage(Conversation conversation, String currentUserId) {
+    final isMe = conversation.latestMessage!.senderId == currentUserId;
+    final prefix = isMe ? 'You: ' : '${conversation.clientUser?.lastName}: ';
+    return '$prefix${conversation.latestMessage?.content ?? ""}';
   }
 
   String _formatLastMessageTime(DateTime timestamp) {

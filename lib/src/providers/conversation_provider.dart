@@ -59,36 +59,36 @@ class ConversationsNotifier extends _$ConversationsNotifier {
       }
     });
 
-    _socketManager.onEvent('conversation.new', (data) {
-      if (data != null) {
-        try {
-          final conversation = Conversation.fromJson(data);
-          _addOrUpdateConversation(conversation);
-          print("New conversation received: ${conversation.id}");
-        } catch (e) {
-          print("Error parsing new conversation: $e");
-        }
-      }
-    });
+    // _socketManager.onEvent('conversation.new', (data) {
+    //   if (data != null) {
+    //     try {
+    //       final conversation = Conversation.fromJson(data);
+    //       _addOrUpdateConversation(conversation);
+    //       print("New conversation received: ${conversation.id}");
+    //     } catch (e) {
+    //       print("Error parsing new conversation: $e");
+    //     }
+    //   }
+    // });
 
-    _socketManager.onEvent('chat.conversation.update', (data) {
-      if (data != null) {
-        try {
-          final conversation = Conversation.fromJson(data);
-          _addOrUpdateConversation(conversation);
-          print("Conversation updated: ${conversation.id}");
-        } catch (e) {
-          print("Error parsing updated conversation: $e");
-        }
-      }
-    });
+    // _socketManager.onEvent('chat.conversation.update', (data) {
+    //   if (data != null) {
+    //     try {
+    //       final conversation = Conversation.fromJson(data);
+    //       _addOrUpdateConversation(conversation);
+    //       print("Conversation updated: ${conversation.id}");
+    //     } catch (e) {
+    //       print("Error parsing updated conversation: $e");
+    //     }
+    //   }
+    // });
 
-    _socketManager.onEvent('conversation.deleted', (data) {
-      if (data != null && data['conversationId'] != null) {
-        final id = data['conversationId'] as String;
-        _removeConversation(id);
-      }
-    });
+    // _socketManager.onEvent('conversation.deleted', (data) {
+    //   if (data != null && data['conversationId'] != null) {
+    //     final id = data['conversationId'] as String;
+    //     _removeConversation(id);
+    //   }
+    // });
   }
 
   /// Fetch conversations from API
@@ -192,7 +192,23 @@ class ConversationsNotifier extends _$ConversationsNotifier {
 
     return null;
   }
+  // void markConversationAsRead(String conversationId) async {
+  //   String? token = await storage.read(key: "access_token");
 
+  //   final response = await http.patch(
+  //     Uri.parse("$baseUrls/api/message/conversation/$conversationId"),
+  //     headers: {
+  //       "Authorization": "Bearer $token",
+  //       "Content-Type": "application/json",
+  //     },
+  //   );
+
+  //   if (response.statusCode == 200 || response.statusCode == 201) {
+  //     print("Conversation marked as read");
+  //   } else {
+  //     print("Failed to mark conversation as read");
+  //   }
+  // }
   /// Mark conversation as read
   Future<void> markAsRead(String conversationId) async {
     try {
@@ -203,7 +219,7 @@ class ConversationsNotifier extends _$ConversationsNotifier {
       if (token == null) return;
 
       final response = await dio.patch(
-        "$baseUrl/api/conversation/$conversationId/read",
+        "$baseUrl/api/conversation/$conversationId",
         options: Options(headers: {"Authorization": "Bearer $token"}),
       );
 
@@ -253,17 +269,43 @@ class ConversationsNotifier extends _$ConversationsNotifier {
   }
 
   /// Internal helpers
-  void _addOrUpdateConversation(Conversation conversation) {
+  // void _addOrUpdateConversation(Conversation conversation) {
+  //   final existingIndex = state.conversations.indexWhere(
+  //     (c) => c.id == conversation.id,
+  //   );
+
+  //   List<Conversation> updated;
+  //   if (existingIndex >= 0) {
+  //     updated = [...state.conversations];
+  //     updated[existingIndex] = conversation;
+  //   } else {
+  //     updated = [conversation, ...state.conversations];
+  //   }
+
+  //   state = state.copyWith(conversations: updated);
+  // }
+  void _addOrUpdateConversation(Conversation newConversation) {
     final existingIndex = state.conversations.indexWhere(
-      (c) => c.id == conversation.id,
+      (c) => c.id == newConversation.id,
     );
 
     List<Conversation> updated;
     if (existingIndex >= 0) {
+      final existing = state.conversations[existingIndex];
+
+      // Merge: keep old client/guide data if socket update doesn’t have them
+      final merged = existing.copyWith(
+          latestMessage: newConversation.latestMessage ?? existing.latestMessage,
+        clientUser: newConversation.clientUser ?? existing.clientUser,
+        guideUser: newConversation.guideUser ?? existing.guideUser,
+
+      );
+
       updated = [...state.conversations];
-      updated[existingIndex] = conversation;
+      updated[existingIndex] = merged;
     } else {
-      updated = [conversation, ...state.conversations];
+      // New conversation → just insert
+      updated = [newConversation, ...state.conversations];
     }
 
     state = state.copyWith(conversations: updated);
@@ -339,9 +381,14 @@ Conversation? _convertMessageToConversation(Conversation message) {
     return Conversation(
       latestMessage: message.latestMessage,
       id: message.latestMessage?.conversationId ?? "",
-      lastMessageAt: message.lastMessageAt ?? DateTime.now(),
+      lastMessageAt: message.latestMessage!.timestamp ?? DateTime.now(),
       guideLastReadMessageId: message.guideLastReadMessageId,
       lastMessageCreatedAt: message.lastMessageCreatedAt ?? DateTime.now(),
+      clientUser: message.clientUser,
+      guideUser: message.guideUser,
+      guideUserId: message.guideUserId,
+      clientUserId: message.clientUserId,
+      clientLastReadMessageId: message.clientLastReadMessageId,
       // Add other required fields based on your Conversation model
     );
   } catch (e) {

@@ -82,54 +82,55 @@ class ChatMessages extends _$ChatMessages {
     //   }
     // });
 
-    // Listen for message status updates
-    _socketManager.onEvent('messageStatus', (data) {
-      if (data != null) {
-        final messageId = data['messageId'];
-        final status = MessageStatus.values.firstWhere(
-          (s) => s.name == data['status'],
-          orElse: () => MessageStatus.sent,
-        );
-        _updateMessageStatus(messageId, status);
-      }
-    });
+    // // Listen for message status updates
+    // _socketManager.onEvent('messageStatus', (data) {
+    //   if (data != null) {
+    //     final messageId = data['messageId'];
+    //     final status = MessageStatus.values.firstWhere(
+    //       (s) => s.name == data['status'],
+    //       orElse: () => MessageStatus.sent,
+    //     );
+    //     _updateMessageStatus(messageId, status);
+    //   }
+    // });
 
-    // Listen for typing indicators
-    _socketManager.onEvent('userTyping', (data) {
-      if (data != null) {
-        ref
-            .read(typingUsersProvider.notifier)
-            .addTypingUser(
-              data['conversationId'],
-              data['userId'],
-              data['userName'],
-            );
-      }
-    });
+    // // Listen for typing indicators
+    // _socketManager.onEvent('userTyping', (data) {
+    //   if (data != null) {
+    //     ref
+    //         .read(typingUsersProvider.notifier)
+    //         .addTypingUser(
+    //           data['conversationId'],
+    //           data['userId'],
+    //           data['userName'],
+    //         );
+    //   }
+    // });
 
-    _socketManager.onEvent('userStoppedTyping', (data) {
-      if (data != null) {
-        ref
-            .read(typingUsersProvider.notifier)
-            .removeTypingUser(data['conversationId'], data['userId']);
-      }
-    });
+    // _socketManager.onEvent('userStoppedTyping', (data) {
+    //   if (data != null) {
+    //     ref
+    //         .read(typingUsersProvider.notifier)
+    //         .removeTypingUser(data['conversationId'], data['userId']);
+    //   }
+    // });
 
-    // Listen for message delivered/read receipts
-    _socketManager.onEvent('messageDelivered', (data) {
-      if (data != null) {
-        final messageId = data['messageId'];
-        _updateMessageStatus(messageId, MessageStatus.delivered);
-      }
-    });
+    // // Listen for message delivered/read receipts
+    // _socketManager.onEvent('messageDelivered', (data) {
+    //   if (data != null) {
+    //     final messageId = data['messageId'];
+    //     _updateMessageStatus(messageId, MessageStatus.delivered);
+    //   }
+    // });
 
-    _socketManager.onEvent('messageRead', (data) {
-      if (data != null) {
-        final messageId = data['messageId'];
-        _updateMessageStatus(messageId, MessageStatus.read);
-      }
-    });
-  }
+    // _socketManager.onEvent('messageRead', (data) {
+    //   if (data != null) {
+    //     final messageId = data['messageId'];
+    //     _updateMessageStatus(messageId, MessageStatus.read);
+    //   }
+    // });
+  
+}
 
   // Helper method to convert Message to ChatMessage
   ChatMessage? _convertMessageToChatMessage(ChatMessage message) {
