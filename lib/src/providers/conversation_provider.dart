@@ -295,10 +295,11 @@ class ConversationsNotifier extends _$ConversationsNotifier {
 
       // Merge: keep old client/guide data if socket update doesn’t have them
       final merged = existing.copyWith(
-          latestMessage: newConversation.latestMessage ?? existing.latestMessage,
+        latestMessage: newConversation.latestMessage ?? existing.latestMessage,
+        lastMessageAt: newConversation.latestMessage!.timestamp,
+
         clientUser: newConversation.clientUser ?? existing.clientUser,
         guideUser: newConversation.guideUser ?? existing.guideUser,
-
       );
 
       updated = [...state.conversations];

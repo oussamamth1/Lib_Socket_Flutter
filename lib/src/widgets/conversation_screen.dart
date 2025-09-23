@@ -1,6 +1,7 @@
 // lib/src/widgets/conversations_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import 'package:socket_io_riverpod/socket_io_riverpod.dart';
 import 'package:socket_io_riverpod/src/models/conversation_models.dart';
@@ -24,26 +25,40 @@ class ConversationsScreen extends ConsumerStatefulWidget {
       _ConversationsScreenState();
 }
 
-class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
+class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
+    with TickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   bool _hasNavigated = false;
+  late AnimationController _fabAnimationController;
+  late Animation<double> _fabAnimation;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    
+    _fabAnimationController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    );
+    _fabAnimation = CurvedAnimation(
+      parent: _fabAnimationController,
+      curve: Curves.easeInOut,
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final isLoading = ref.read(conversationsLoadingProvider);
       if (!isLoading) {
         ref.read(conversationsNotifierProvider.notifier).loadConversations();
       }
+      _fabAnimationController.forward();
     });
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _fabAnimationController.dispose();
     super.dispose();
   }
 
@@ -100,11 +115,17 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     }
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: _buildAppBar(context, connectionState),
       body: Column(
         children: [
-          if (connectionState.isReconnecting)
-            _buildConnectionBanner(connectionState),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            height: connectionState.isReconnecting ? 60 : 0,
+            child: connectionState.isReconnecting
+                ? _buildConnectionBanner(connectionState)
+                : const SizedBox.shrink(),
+          ),
           Expanded(
             child: _buildConversationsList(
               conversations.conversations,
@@ -115,9 +136,15 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showNewConversationDialog,
-        child: const Icon(Icons.add),
+      floatingActionButton: ScaleTransition(
+        scale: _fabAnimation,
+        child: FloatingActionButton(
+          onPressed: _showNewConversationDialog,
+          backgroundColor: const Color(0xFF2563EB),
+          foregroundColor: Colors.white,
+          elevation: 8,
+          child: const Icon(Icons.add, size: 28),
+        ),
       ),
     );
   }
@@ -127,57 +154,153 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     SocketConnectionState connectionState,
   ) {
     return AppBar(
+      elevation: 0,
+      backgroundColor: Colors.white,
+      scrolledUnderElevation: 1,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black.withOpacity(0.1),
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Conversations'),
-          Text(
-            connectionState.isConnected ? 'Online' : 'Offline',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: connectionState.isConnected
-                  ? Colors.green
-                  : connectionState.isReconnecting
-                  ? Colors.orange
-                  : Colors.red,
+          const Text(
+            'Messages',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 22,
+              color: Color(0xFF1E293B),
             ),
+          ),
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: connectionState.isConnected
+                      ? const Color(0xFF10B981)
+                      : connectionState.isReconnecting
+                          ? const Color(0xFFF59E0B)
+                          : const Color(0xFFEF4444),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                connectionState.isConnected
+                    ? 'Online'
+                    : connectionState.isReconnecting
+                        ? 'Connecting...'
+                        : 'Offline',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: connectionState.isConnected
+                      ? const Color(0xFF10B981)
+                      : connectionState.isReconnecting
+                          ? const Color(0xFFF59E0B)
+                          : const Color(0xFFEF4444),
+                ),
+              ),
+            ],
           ),
         ],
       ),
       actions: [
-        IconButton(
-          icon: Icon(connectionState.isConnected ? Icons.wifi : Icons.wifi_off),
-          onPressed: () => _showConnectionInfo(context, connectionState),
+        Container(
+          margin: const EdgeInsets.only(right: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: IconButton(
+            icon: Icon(
+              connectionState.isConnected ? Icons.wifi : Icons.wifi_off,
+              color: const Color(0xFF64748B),
+              size: 22,
+            ),
+            onPressed: () => _showConnectionInfo(context, connectionState),
+          ),
         ),
-        PopupMenuButton(
-          itemBuilder: (context) => [
-            const PopupMenuItem(
-              value: 'refresh',
-              child: ListTile(
-                leading: Icon(Icons.refresh),
-                title: Text('Refresh'),
-              ),
+        Container(
+          margin: const EdgeInsets.only(right: 16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: PopupMenuButton(
+            icon: const Icon(
+              Icons.more_vert,
+              color: Color(0xFF64748B),
+              size: 22,
             ),
-            const PopupMenuItem(
-              value: 'settings',
-              child: ListTile(
-                leading: Icon(Icons.settings),
-                title: Text('Settings'),
-              ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-          ],
-          onSelected: (value) {
-            switch (value) {
-              case 'refresh':
-                ref
-                    .read(conversationsNotifierProvider.notifier)
-                    .loadConversations();
-                //ref.read(conversationsProvider.notifier).loadConversations();
-                break;
-              case 'settings':
-                // TODO: open settings screen
-                break;
-            }
-          },
+            elevation: 8,
+            shadowColor: Colors.black.withOpacity(0.1),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'refresh',
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2563EB).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.refresh,
+                        size: 18,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      'Refresh',
+                      style: TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF64748B).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.settings,
+                        size: 18,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      'Settings',
+                      style: TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            onSelected: (value) {
+              switch (value) {
+                case 'refresh':
+                  ref
+                      .read(conversationsNotifierProvider.notifier)
+                      .loadConversations();
+                  break;
+                case 'settings':
+                  // TODO: open settings screen
+                  break;
+              }
+            },
+          ),
         ),
       ],
     );
@@ -186,26 +309,44 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   Widget _buildConnectionBanner(SocketConnectionState state) {
     return Container(
       width: double.infinity,
-      color: Colors.orange,
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            const Color(0xFFF59E0B),
+            const Color(0xFFF59E0B).withOpacity(0.8),
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFF59E0B).withOpacity(0.2),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
       child: Row(
         children: [
-          const SizedBox(
-            width: 16,
-            height: 16,
+          SizedBox(
+            width: 20,
+            height: 20,
             child: CircularProgressIndicator(
-              strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              strokeWidth: 2.5,
+              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 16),
           Text(
             state.isConnected
-                ? 'Connected'
+                ? 'Connected successfully'
                 : state.isReconnecting
-                ? 'Reconnecting...'
-                : 'Disconnected',
-            style: const TextStyle(color: Colors.white),
+                    ? 'Reconnecting to server...'
+                    : 'Connection lost',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+            ),
           ),
         ],
       ),
@@ -219,7 +360,26 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     ChatUser currentUser,
   ) {
     if (isLoading && conversations.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(
+              strokeWidth: 3,
+              color: Color(0xFF2563EB),
+            ),
+            SizedBox(height: 16),
+            Text(
+              'Loading conversations...',
+              style: TextStyle(
+                color: Color(0xFF64748B),
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      );
     }
 
     if (conversations.isEmpty && !isLoading) {
@@ -227,20 +387,50 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey[400]),
-            const SizedBox(height: 16),
-            Text(
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2563EB).withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 48,
+                color: const Color(0xFF2563EB).withOpacity(0.7),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
               'No conversations yet',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(color: Colors.grey[600]),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1E293B),
+              ),
             ),
             const SizedBox(height: 8),
-            Text(
+            const Text(
               'Start a new conversation to get started',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: Colors.grey[500]),
+              style: TextStyle(
+                fontSize: 15,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 32),
+            ElevatedButton.icon(
+              onPressed: _showNewConversationDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Start Conversation'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 4,
+              ),
             ),
           ],
         ),
@@ -249,22 +439,32 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
 
     return RefreshIndicator(
       onRefresh: () async {
-        // await ref.read(conversationsProvider.notifier).loadConversations();
         ref.read(conversationsNotifierProvider.notifier).loadConversations();
       },
+      color: const Color(0xFF2563EB),
       child: ListView.builder(
         controller: _scrollController,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         itemCount: conversations.length + (hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == conversations.length) {
-            return const Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Center(child: CircularProgressIndicator()),
+            return Container(
+              padding: const EdgeInsets.all(24),
+              child: const Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: Color(0xFF2563EB),
+                ),
+              ),
             );
           }
 
           final conversation = conversations[index];
-          return _buildConversationTile(conversation, currentUser);
+          return AnimatedContainer(
+            duration: Duration(milliseconds: 300 + (index * 50)),
+            curve: Curves.easeOutBack,
+            child: _buildConversationTile(conversation, currentUser),
+          );
         },
       ),
     );
@@ -282,115 +482,133 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         (conversation.latestMessage!.senderId != widget.currentUserId) &&
         (conversation.latestMessage!.senderId != widget.currentUserId));
 
-    // You may need to import 'package:intl/intl.dart' and define clockEmoji if not already
-    // import 'package:intl/intl.dart';
-    // const clockEmoji = '🕒';
-
     return Container(
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isUnread
+              ? const Color(0xFF2563EB).withOpacity(0.3)
+              : Colors.transparent,
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 5,
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
             offset: const Offset(0, 2),
           ),
+          if (isUnread)
+            BoxShadow(
+              color: const Color(0xFF2563EB).withOpacity(0.1),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
         ],
       ),
-      child: Card(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: isUnread
-                ? const Color.fromARGB(255, 255, 144, 33)
-                : Colors.grey.shade200,
-            width: 1,
-          ),
-        ),
+      child: Material(
+        color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           onTap: () async {
-            _navigateToChat(conversation);
             ref
                 .read(conversationsNotifierProvider.notifier)
                 .markAsRead(conversation.id);
-            // You may need to import 'package:get/get.dart' and ChatScreenOnetoOne
-            // import 'package:get/get.dart';
-            // import 'chat_screen_onetoone.dart';
-            // Get.to(ChatScreenOnetoOne(conversation: conversation));
-            // conversation.guideLastReadMessageId =
-            //     conversation.latestMessage?.id ?? '';
+            _navigateToChat(conversation);
+            
           },
+          onLongPress: () => _showConversationOptions(conversation),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Profile Image with status indicator
+                // Enhanced Profile Image
                 Stack(
                   children: [
-                    CachedNetworkImage(
-                      imageUrl:
-                          "${baseUrls}/assets/uploads/traveller/${conversation.clientUser?.avatar ?? ""}",
-                      errorWidget: (context, url, error) => Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade200,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.person,
-                          color: Colors.grey.shade400,
-                          size: 32,
-                        ),
-                      ),
-                      placeholder: (context, url) => Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade100,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      imageBuilder: (context, imageProvider) => Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          image: DecorationImage(
-                            image: imageProvider,
-                            fit: BoxFit.cover,
+                    Hero(
+                      tag: 'avatar_${conversation.id}',
+                      child: CachedNetworkImage(
+                        imageUrl:
+                            "${baseUrls}/assets/uploads/traveller/${conversation.clientUser?.avatar ?? ""}",
+                        errorWidget: (context, url, error) => Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                const Color(0xFF2563EB).withOpacity(0.8),
+                                const Color(0xFF3B82F6).withOpacity(0.6),
+                              ],
+                            ),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isUnread
+                                  ? const Color(0xFF2563EB)
+                                  : const Color(0xFFE2E8F0),
+                              width: 2,
+                            ),
                           ),
-                          border: Border.all(
-                            color: isUnread
-                                ? const Color.fromARGB(255, 255, 144, 33)
-                                : Colors.grey.shade200,
-                            width: 2,
+                          child: const Icon(
+                            Icons.person_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
+                        ),
+                        placeholder: (context, url) => Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFE2E8F0),
+                              width: 2,
+                            ),
+                          ),
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF2563EB),
+                          ),
+                        ),
+                        imageBuilder: (context, imageProvider) => Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: isUnread
+                                  ? const Color(0xFF2563EB)
+                                  : const Color(0xFFE2E8F0),
+                              width: 2,
+                            ),
+                            image: DecorationImage(
+                              image: imageProvider,
+                              fit: BoxFit.cover,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                    // Online status indicator - you could add this if needed
-                    // Positioned(
-                    //   bottom: 0,
-                    //   right: 0,
-                    //   child: Container(
-                    //     width: 14,
-                    //     height: 14,
-                    //     decoration: BoxDecoration(
-                    //       color: Colors.green,
-                    //       shape: BoxShape.circle,
-                    //       border: Border.all(color: Colors.white, width: 2),
-                    //     ),
-                    //   ),
-                    // ),
+                    // Online status indicator
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(width: 12),
-                // Chat content
+                const SizedBox(width: 16),
+                // Enhanced Chat content
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,101 +621,134 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
                               conversation.clientUser?.firstName ?? "Unknown",
                               style: TextStyle(
                                 fontWeight: isUnread
-                                    ? FontWeight.bold
-                                    : FontWeight.w500,
-                                fontSize: 16,
-                                color: Colors.black87,
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                fontSize: 17,
+                                color: const Color(0xFF1E293B),
+                                letterSpacing: -0.2,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          conversation.latestMessage?.timestamp != null
-                              ? Text(
-                                  "   ${_formatLastMessageTime(conversation.latestMessage?.timestamp.toLocal() ?? DateTime.now())} ",
-
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isUnread
-                                        ? const Color.fromARGB(
-                                            255,
-                                            255,
-                                            144,
-                                            33,
-                                          )
-                                        : Colors.grey.shade600,
-                                    fontWeight: isUnread
-                                        ? FontWeight.w500
-                                        : FontWeight.normal,
-                                  ),
-                                )
-                              : Text(""),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        conversation.latestMessage?.content ?? "No message",
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: isUnread
-                              ? Colors.black87
-                              : Colors.grey.shade700,
-                          fontWeight: isUnread
-                              ? FontWeight.w500
-                              : FontWeight.normal,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 8),
-                      // Bottom row with read status and options
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (isUnread)
+                          if (conversation.latestMessage?.timestamp != null)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color.fromARGB(255, 255, 144, 33),
-                                borderRadius: BorderRadius.circular(10),
+                                color: isUnread
+                                    ? const Color(0xFF2563EB).withOpacity(0.1)
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                _formatLastMessageTime(
+                                  conversation.latestMessage?.timestamp
+                                          .toLocal() ??
+                                      DateTime.now(),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isUnread
+                                      ? const Color(0xFF2563EB)
+                                      : const Color(0xFF64748B),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        conversation.latestMessage?.content ?? "No messages yet",
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: isUnread
+                              ? const Color(0xFF374151)
+                              : const Color(0xFF64748B),
+                          fontWeight: isUnread
+                              ? FontWeight.w500
+                              : FontWeight.w400,
+                          height: 1.3,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 12),
+                      // Enhanced bottom row
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          if (conversation.clientLastReadMessageId != null &&
+                              conversation.clientLastReadMessageId ==
+                                  conversation.latestMessage?.id &&
+                              !isUnread)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981).withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.done_all_rounded,
+                                    size: 14,
+                                    color: const Color(0xFF10B981),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    "Read",
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: const Color(0xFF10B981),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            const SizedBox.shrink(),
+                          if (isUnread)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF2563EB),
+                                    Color(0xFF3B82F6),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF2563EB)
+                                        .withOpacity(0.3),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
                               ),
                               child: const Text(
                                 "New",
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.3,
                                 ),
                               ),
-                            )
-                          else
-                            conversation.clientLastReadMessageId != null
-                                ? Visibility(
-                                    visible:
-                                        (conversation.clientLastReadMessageId ==
-                                        conversation.latestMessage?.id),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.done_all,
-                                          size: 16,
-                                          color: Colors.blue.shade600,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          "Lu",
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.blue.shade600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : SizedBox.shrink(),
+                            ),
                         ],
                       ),
                     ],
@@ -523,10 +774,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
 
     if (difference.inDays > 0) {
       if (difference.inDays == 1) return 'Yesterday';
-      if (difference.inDays < 7) return '${difference.inDays} days ago';
-      return '${timestamp.day}/${timestamp.month}/${timestamp.year}';
+      if (difference.inDays < 7) return '${difference.inDays}d ago';
+      return DateFormat('MMM d').format(timestamp);
     } else if (difference.inHours > 0) {
-      return '${timestamp.hour}:${timestamp.minute.toString().padLeft(2, '0')}';
+      return DateFormat('HH:mm').format(timestamp);
     } else if (difference.inMinutes > 0) {
       return '${difference.inMinutes}m ago';
     } else {
@@ -537,12 +788,27 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
   void _navigateToChat(Conversation conversation) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => ChatScreen(
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) => ChatScreen(
           conversationId: conversation.id,
           conversationName: conversation.id,
           currentUserID: widget.currentUserId ?? "",
         ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          const begin = Offset(1.0, 0.0);
+          const end = Offset.zero;
+          const curve = Curves.easeInOutCubic;
+
+          var tween = Tween(begin: begin, end: end).chain(
+            CurveTween(curve: curve),
+          );
+
+          return SlideTransition(
+            position: animation.drive(tween),
+            child: child,
+          );
+        },
+        transitionDuration: const Duration(milliseconds: 350),
       ),
     );
   }
@@ -551,23 +817,32 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Delete Conversation'),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: const Text(
+              'Delete Conversation',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
             content: Text(
-              'Are you sure you want to delete "${conversation.name}"?',
+              'Are you sure you want to delete this conversation with "${conversation.clientUser?.firstName ?? "Unknown"}"?',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Cancel'),
               ),
-              TextButton(
+              ElevatedButton(
                 onPressed: () {
                   Navigator.pop(context, true);
                   ref
                       .read(conversationProvider.notifier)
                       .removeconversation(conversation.id);
                 },
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFEF4444),
+                  foregroundColor: Colors.white,
+                ),
                 child: const Text('Delete'),
               ),
             ],
@@ -580,21 +855,32 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Clear Chat'),
-        content: Text('Clear all messages in "${conversation.name}"?'),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: const Text(
+          'Clear Chat',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        content: Text(
+          'Clear all messages with "${conversation.clientUser?.firstName ?? "Unknown"}"?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
               ref
                   .read(chatMessagesProvider.notifier)
                   .clearMessages(conversation.id);
             },
-            style: TextButton.styleFrom(foregroundColor: Colors.orange),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.white,
+            ),
             child: const Text('Clear'),
           ),
         ],
@@ -606,25 +892,59 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(conversation.id ?? "N/a"),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: Text(
+          conversation.clientUser?.firstName ?? "Unknown",
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('ID: ${conversation.id}'),
-            Text(
-              'Created: ${_formatLastMessageTime(conversation.lastMessageAt)}',
+            _buildInfoRow('ID', conversation.id),
+            _buildInfoRow(
+              'Created',
+              _formatLastMessageTime(conversation.lastMessageAt),
             ),
             if (conversation.latestMessage != null)
-              Text(
-                'Last Activity: ${_formatLastMessageTime(conversation.lastMessageAt)}',
+              _buildInfoRow(
+                'Last Activity',
+                _formatLastMessageTime(conversation.lastMessageAt),
               ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label: ',
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: Color(0xFF1E293B),
+              ),
+            ),
           ),
         ],
       ),
@@ -633,6 +953,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
 
   void _showConversationOptions(Conversation conversation) {
     showModalBottomSheet(
+      
+     // shape: const RoundedRectRangeSliderTrackShape()
       context: context,
       builder: (context) => SafeArea(
         child: Column(
